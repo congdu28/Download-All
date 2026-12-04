@@ -76,9 +76,8 @@ jobs:
             - **`DownloadAll-${{ steps.release_tag.outputs.tag }}-arm64-v8a.apk`** *(Khuyên dùng)*: Nhẹ, tối ưu cho hầu hết điện thoại Android hiện đại (64-bit).
             - **`DownloadAll-${{ steps.release_tag.outputs.tag }}-armeabi-v7a.apk`**: Dành cho điện thoại Android đời cũ (32-bit).
 
-            ### Nâng cấp trải nghiệm thông minh ở bản ${{ steps.release_tag.outputs.tag }}
-            - **Tự động nhận diện & tự chuyển đúng tab (`Video` / `Nhạc` / `Ảnh`):** Chia sẻ bài đăng ảnh TikTok (slideshow), ảnh X/Twitter, Pinterest, Instagram photo hay link ảnh trực tiếp sẽ **tự động chuyển thẳng sang tab Ảnh** (bung ngay lưới chọn từng ảnh); link YouTube Music / SoundCloud tự chuyển sang tab **Nhạc**.
-            - **Popup thông báo cập nhật ngay khi mở app:** Tự động kiểm tra bản mới từ GitHub Releases lúc khởi động và hiển thị hộp thoại thông báo rõ ràng kèm nút **Cập nhật ngay** & thanh tiến độ tải APK trực tiếp.
-            - **Thông tin ứng dụng trong Cài đặt:** Ghi rõ **Tác giả: CD** kèm tóm tắt các tính năng nổi bật của ứng dụng.
-            - Giữ nguyên dung lượng siêu nhẹ **~19 MB** và giao diện Dark Slate hiện đại.
+            ### Tinh chỉnh giao diện sắc nét ở bản ${{ steps.release_tag.outputs.tag }}
+            - **Tab Đã tải hiển thị Thời lượng & Nhãn rõ ràng:** Hiển thị thời lượng thực (`MM:SS`) thay cho giờ tải kèm nhãn màu phân biệt ngay lập tức **`Video`** / **`Nhạc`** / **`Ảnh`**.
+            - **Header đầu app tinh gọn:** Bỏ dòng `yt-dlp`, hiển thị gọn **`Sẵn sàng • CD`**.
+            - **Bố trí lại toàn bộ Trình phát Video chuẩn rạp phim:** Thanh trên thoáng rộng cho tiêu đề đầy đủ, cụm điều khiển (`Trước` • `-10s` • `Phát/Dừng` • `+10s` • `Tiếp`) đặt ở trung tâm, thanh tua & dãy nút công cụ (`Tốc độ`, `Cửa sổ PiP`, `Chia sẻ`, `Mở ngoài`) xếp gọn ở đáy màn hình.
           files: release-apks/*.apk

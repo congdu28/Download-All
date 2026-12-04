@@ -83,6 +83,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.congdu.downloadall.data.DownloadedMediaItem
+import com.congdu.downloadall.data.LibraryThumbnailCache
 import com.congdu.downloadall.data.SavedMediaKind
 import com.congdu.downloadall.ui.theme.BrandBlue
 import com.congdu.downloadall.ui.theme.BrandCyan
@@ -502,163 +503,268 @@ private fun VideoPlayerWithPipOverlay(
                 exit = fadeOut(),
                 modifier = Modifier.fillMaxSize()
             ) {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    // Full-Screen Video Top Bar (Minimize to PiP | Title | Speed | Share | External | Close)
+                val cleanVideoTitle = remember(item.displayName) {
+                    LibraryThumbnailCache.cleanTrackTitle(item.displayName)
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.28f))
+                ) {
+                    // 1. Clean Top Bar: Minimize PiP | Generous Full Title | Close
                     Row(
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .fillMaxWidth()
                             .background(
                                 Brush.verticalGradient(
-                                    listOf(Color.Black.copy(alpha = 0.82f), Color.Transparent)
+                                    listOf(Color.Black.copy(alpha = 0.85f), Color.Transparent)
                                 )
                             )
                             .statusBarsPadding()
-                            .padding(horizontal = 6.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        IconButton(onClick = { isPipMode = true }) {
-                            Icon(
-                                imageVector = AppVectorIcons.ChevronDown,
-                                contentDescription = "Thu nhỏ PiP",
-                                tint = Color.White,
-                                modifier = Modifier.size(26.dp)
-                            )
+                        Surface(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .clickable { isPipMode = true },
+                            color = Color.White.copy(alpha = 0.14f)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = AppVectorIcons.ChevronDown,
+                                    contentDescription = "Thu nhỏ PiP",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
                         }
+
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = item.displayName,
+                                text = cleanVideoTitle,
                                 color = Color.White,
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            Text(
-                                text = (indexLabel?.let { "Video $it • " } ?: "") + "Bấm quay lại để thu nhỏ PiP",
-                                color = Color.White.copy(alpha = 0.7f),
-                                style = MaterialTheme.typography.labelSmall,
-                                maxLines = 1
-                            )
+                            if (!indexLabel.isNullOrBlank()) {
+                                Text(
+                                    text = "Video $indexLabel",
+                                    color = Color.White.copy(alpha = 0.72f),
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
                         }
+
                         Surface(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { showSpeedDialog = true },
-                            color = if (playbackSpeed != 1.0f) BrandCyan.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.14f)
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .clickable(onClick = onClose),
+                            color = Color.White.copy(alpha = 0.14f)
                         ) {
-                            Text(
-                                text = formatSpeedLabel(playbackSpeed),
-                                color = if (playbackSpeed != 1.0f) BrandCyan else Color.White,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
-                        }
-                        IconButton(onClick = onShare) {
-                            Icon(Icons.Default.Share, contentDescription = "Chia sẻ", tint = Color.White)
-                        }
-                        IconButton(onClick = onOpenExternal) {
-                            Icon(AppVectorIcons.OpenExternal, contentDescription = "Mở app ngoài", tint = Color.White)
-                        }
-                        IconButton(onClick = onClose) {
-                            Icon(Icons.Default.Close, contentDescription = "Đóng hẳn", tint = Color.White)
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "Đóng hẳn",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
                     }
 
-                    // Bottom Video Controls
+                    // 2. Center Cinema Transport Controls (Prev | -10s | Play/Pause | +10s | Next)
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (hasPrev || hasNext) {
+                            Surface(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .clickable(enabled = hasPrev, onClick = onPrev),
+                                color = Color.Black.copy(alpha = 0.5f)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        AppVectorIcons.SkipPrevious,
+                                        contentDescription = "Video trước",
+                                        tint = if (hasPrev) Color.White else Color.White.copy(alpha = 0.3f),
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        Surface(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .clickable {
+                                    val target = (positionMs - 10_000).coerceAtLeast(0)
+                                    positionMs = target
+                                    runCatching { mediaPlayer?.seekTo(target) }
+                                },
+                            color = Color.Black.copy(alpha = 0.55f)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text("-10s", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            }
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .size(66.dp)
+                                .shadow(12.dp, CircleShape)
+                                .clip(CircleShape)
+                                .background(Brush.linearGradient(listOf(BrandCyan, BrandBlue)))
+                                .clickable(onClick = togglePlayPause),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (isPlaying) AppVectorIcons.Pause else Icons.Default.PlayArrow,
+                                contentDescription = if (isPlaying) "Tạm dừng" else "Phát",
+                                tint = Color.White,
+                                modifier = Modifier.size(36.dp)
+                            )
+                        }
+
+                        Surface(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .clickable {
+                                    val target = (positionMs + 10_000).coerceAtMost(durationMs)
+                                    positionMs = target
+                                    runCatching { mediaPlayer?.seekTo(target) }
+                                },
+                            color = Color.Black.copy(alpha = 0.55f)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text("+10s", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            }
+                        }
+
+                        if (hasPrev || hasNext) {
+                            Surface(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .clickable(enabled = hasNext, onClick = onNext),
+                                color = Color.Black.copy(alpha = 0.5f)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        AppVectorIcons.SkipNext,
+                                        contentDescription = "Video tiếp",
+                                        tint = if (hasNext) Color.White else Color.White.copy(alpha = 0.3f),
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // 3. Sleek Bottom Scrubber + Clean 4-Tool Action Dock
                     Column(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
                             .background(
                                 Brush.verticalGradient(
-                                    listOf(Color.Transparent, Color.Black.copy(alpha = 0.88f))
+                                    listOf(Color.Transparent, Color.Black.copy(alpha = 0.92f))
                                 )
                             )
                             .navigationBarsPadding()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        // Inline Time — Slider — Duration
                         val safeDuration = durationMs.coerceAtLeast(1)
-                        Slider(
-                            value = positionMs.coerceIn(0, safeDuration).toFloat(),
-                            onValueChange = {
-                                isSeeking = true
-                                positionMs = it.toInt()
-                            },
-                            onValueChangeFinished = {
-                                runCatching { mediaPlayer?.seekTo(positionMs) }
-                                isSeeking = false
-                            },
-                            valueRange = 0f..safeDuration.toFloat(),
-                            colors = SliderDefaults.colors(
-                                thumbColor = BrandCyan,
-                                activeTrackColor = BrandCyan,
-                                inactiveTrackColor = Color.White.copy(alpha = 0.3f)
-                            )
-                        )
-
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text(formatTimeMs(positionMs), color = Color.White, fontSize = 12.sp)
-                            Text(formatTimeMs(durationMs), color = Color.White.copy(alpha = 0.75f), fontSize = 12.sp)
+                            Text(
+                                text = formatTimeMs(positionMs),
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Slider(
+                                value = positionMs.coerceIn(0, safeDuration).toFloat(),
+                                onValueChange = {
+                                    isSeeking = true
+                                    positionMs = it.toInt()
+                                },
+                                onValueChangeFinished = {
+                                    runCatching { mediaPlayer?.seekTo(positionMs) }
+                                    isSeeking = false
+                                },
+                                valueRange = 0f..safeDuration.toFloat(),
+                                modifier = Modifier.weight(1f),
+                                colors = SliderDefaults.colors(
+                                    thumbColor = Color.White,
+                                    activeTrackColor = BrandCyan,
+                                    inactiveTrackColor = Color.White.copy(alpha = 0.28f)
+                                )
+                            )
+                            Text(
+                                text = formatTimeMs(durationMs),
+                                color = Color.White.copy(alpha = 0.78f),
+                                fontSize = 12.sp
+                            )
                         }
 
-                        Row(
+                        // Frosted Utility Bar: Speed | PiP | Share | Open External
+                        Surface(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceEvenly,
-                            verticalAlignment = Alignment.CenterVertically
+                            shape = RoundedCornerShape(16.dp),
+                            color = Color.White.copy(alpha = 0.10f)
                         ) {
-                            IconButton(onClick = onPrev, enabled = hasPrev) {
-                                Icon(
-                                    AppVectorIcons.SkipPrevious,
-                                    contentDescription = "Video trước",
-                                    tint = if (hasPrev) Color.White else Color.White.copy(alpha = 0.3f),
-                                    modifier = Modifier.size(28.dp)
-                                )
-                            }
-
-                            TextButton(onClick = {
-                                val target = (positionMs - 10_000).coerceAtLeast(0)
-                                positionMs = target
-                                runCatching { mediaPlayer?.seekTo(target) }
-                            }) {
-                                Text("-10s", color = Color.White, fontWeight = FontWeight.Bold)
-                            }
-
-                            Box(
+                            Row(
                                 modifier = Modifier
-                                    .size(56.dp)
-                                    .clip(CircleShape)
-                                    .background(Brush.linearGradient(listOf(BrandCyan, BrandBlue)))
-                                    .clickable(onClick = togglePlayPause),
-                                contentAlignment = Alignment.Center
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceEvenly,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(
-                                    imageVector = if (isPlaying) AppVectorIcons.Pause else Icons.Default.PlayArrow,
-                                    contentDescription = if (isPlaying) "Tạm dừng" else "Phát",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(30.dp)
+                                VideoActionPill(
+                                    icon = AppVectorIcons.Speed,
+                                    label = formatSpeedLabel(playbackSpeed),
+                                    active = playbackSpeed != 1.0f,
+                                    onClick = { showSpeedDialog = true }
                                 )
-                            }
-
-                            TextButton(onClick = {
-                                val target = (positionMs + 10_000).coerceAtMost(durationMs)
-                                positionMs = target
-                                runCatching { mediaPlayer?.seekTo(target) }
-                            }) {
-                                Text("+10s", color = Color.White, fontWeight = FontWeight.Bold)
-                            }
-
-                            IconButton(onClick = onNext, enabled = hasNext) {
-                                Icon(
-                                    AppVectorIcons.SkipNext,
-                                    contentDescription = "Video tiếp",
-                                    tint = if (hasNext) Color.White else Color.White.copy(alpha = 0.3f),
-                                    modifier = Modifier.size(28.dp)
+                                VideoActionPill(
+                                    icon = AppVectorIcons.ChevronDown,
+                                    label = "Cửa sổ PiP",
+                                    active = false,
+                                    onClick = { isPipMode = true }
+                                )
+                                VideoActionPill(
+                                    icon = Icons.Default.Share,
+                                    label = "Chia sẻ",
+                                    active = false,
+                                    onClick = onShare
+                                )
+                                VideoActionPill(
+                                    icon = AppVectorIcons.OpenExternal,
+                                    label = "Mở ngoài",
+                                    active = false,
+                                    onClick = onOpenExternal
                                 )
                             }
                         }
@@ -666,6 +772,36 @@ private fun VideoPlayerWithPipOverlay(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun VideoActionPill(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = if (active) BrandCyan else Color.White.copy(alpha = 0.9f),
+            modifier = Modifier.size(18.dp)
+        )
+        Text(
+            text = label,
+            color = if (active) BrandCyan else Color.White.copy(alpha = 0.8f),
+            fontSize = 10.sp,
+            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+        )
     }
 }
 

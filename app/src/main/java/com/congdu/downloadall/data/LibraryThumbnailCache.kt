@@ -17,6 +17,43 @@ import java.io.File
 object LibraryThumbnailCache {
 
     private val cache = LruCache<String, Bitmap>(48)
+    private val durationCache = LruCache<String, Long>(120)
+
+    fun formatDuration(durationMs: Long): String {
+        if (durationMs <= 0L) return ""
+        val totalSec = durationMs / 1000L
+        val hours = totalSec / 3600L
+        val mins = (totalSec % 3600L) / 60L
+        val secs = totalSec % 60L
+        return if (hours > 0L) {
+            "%d:%02d:%02d".format(hours, mins, secs)
+        } else {
+            "%02d:%02d".format(mins, secs)
+        }
+    }
+
+    suspend fun resolveDurationMs(context: Context, item: DownloadedMediaItem): Long {
+        if (item.kind == SavedMediaKind.IMAGE) return 0L
+        if (item.durationMs > 0L) return item.durationMs
+        val key = item.uri.toString()
+        durationCache.get(key)?.let { return it }
+
+        val extracted = withContext(Dispatchers.IO) {
+            val retriever = MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(context, item.uri)
+                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            } catch (_: Throwable) {
+                0L
+            } finally {
+                runCatching { retriever.release() }
+            }
+        }
+        if (extracted > 0L) {
+            durationCache.put(key, extracted)
+        }
+        return extracted
+    }
 
     fun cleanTrackTitle(displayName: String): String {
         return displayName

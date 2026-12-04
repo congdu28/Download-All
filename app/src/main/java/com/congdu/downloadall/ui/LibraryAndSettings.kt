@@ -357,23 +357,22 @@ private fun LibraryMediaCard(
     val thumb by produceState<Bitmap?>(initialValue = null, key1 = item.uri) {
         value = LibraryThumbnailCache.loadThumbnail(context, item)
     }
+    val resolvedDurationMs by produceState(initialValue = item.durationMs, key1 = item.uri) {
+        if (item.kind != SavedMediaKind.IMAGE && item.durationMs <= 0L) {
+            value = LibraryThumbnailCache.resolveDurationMs(context, item)
+        }
+    }
 
     val cleanTitle = remember(item.displayName) {
         LibraryThumbnailCache.cleanTrackTitle(item.displayName)
     }
-    val extTag = remember(item.displayName) {
-        item.displayName.substringAfterLast('.', "").uppercase().take(4).ifBlank {
-            when (item.kind) {
-                SavedMediaKind.VIDEO -> "MP4"
-                SavedMediaKind.AUDIO -> "M4A"
-                SavedMediaKind.IMAGE -> "JPG"
-            }
-        }
+    val durationText = remember(resolvedDurationMs) {
+        LibraryThumbnailCache.formatDuration(resolvedDurationMs)
     }
-    val (iconVec, accentColor, badgeColors) = when (item.kind) {
-        SavedMediaKind.VIDEO -> Triple(AppVectorIcons.Video, BrandCyan, listOf(BrandCyan, BrandBlue))
-        SavedMediaKind.AUDIO -> Triple(AppVectorIcons.Music, BrandPink, listOf(BrandViolet, BrandPink))
-        SavedMediaKind.IMAGE -> Triple(AppVectorIcons.Image, BrandEmerald, listOf(BrandEmerald, BrandAmber))
+    val (kindLabel, iconVec, accentColor, badgeColors) = when (item.kind) {
+        SavedMediaKind.VIDEO -> Quad("Video", AppVectorIcons.Video, BrandCyan, listOf(BrandCyan, BrandBlue))
+        SavedMediaKind.AUDIO -> Quad("Nhạc", AppVectorIcons.Music, BrandPink, listOf(BrandViolet, BrandPink))
+        SavedMediaKind.IMAGE -> Quad("Ảnh", AppVectorIcons.Image, BrandEmerald, listOf(BrandEmerald, BrandAmber))
     }
 
     Surface(
@@ -452,19 +451,26 @@ private fun LibraryMediaCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(5.dp),
-                        color = accentColor.copy(alpha = 0.16f)
+                        shape = RoundedCornerShape(6.dp),
+                        color = accentColor.copy(alpha = 0.18f)
                     ) {
                         Text(
-                            text = extTag,
+                            text = kindLabel,
                             color = accentColor,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
+                    val metaInfo = if (item.kind == SavedMediaKind.IMAGE) {
+                        "$sizeLabel • $dateLabel"
+                    } else if (durationText.isNotEmpty()) {
+                        "$durationText • $sizeLabel"
+                    } else {
+                        sizeLabel
+                    }
                     Text(
-                        text = "$sizeLabel • $dateLabel",
+                        text = metaInfo,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -1119,6 +1125,8 @@ private fun SettingsChoicePill(
         }
     }
 }
+
+private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 
 private fun matchDetectedPlatform(name: String): DetectedPlatform? {
     val lower = name.lowercase()

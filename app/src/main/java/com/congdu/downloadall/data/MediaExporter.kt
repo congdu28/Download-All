@@ -266,14 +266,26 @@ object MediaExporter {
         kind: SavedMediaKind
     ): List<DownloadedMediaItem> {
         val result = mutableListOf<DownloadedMediaItem>()
-        val projection = arrayOf(
-            MediaStore.MediaColumns._ID,
-            MediaStore.MediaColumns.DISPLAY_NAME,
-            MediaStore.MediaColumns.SIZE,
-            MediaStore.MediaColumns.DATE_ADDED,
-            MediaStore.MediaColumns.MIME_TYPE,
-            MediaStore.MediaColumns.RELATIVE_PATH
-        )
+        val projection = if (kind == SavedMediaKind.IMAGE) {
+            arrayOf(
+                MediaStore.MediaColumns._ID,
+                MediaStore.MediaColumns.DISPLAY_NAME,
+                MediaStore.MediaColumns.SIZE,
+                MediaStore.MediaColumns.DATE_ADDED,
+                MediaStore.MediaColumns.MIME_TYPE,
+                MediaStore.MediaColumns.RELATIVE_PATH
+            )
+        } else {
+            arrayOf(
+                MediaStore.MediaColumns._ID,
+                MediaStore.MediaColumns.DISPLAY_NAME,
+                MediaStore.MediaColumns.SIZE,
+                MediaStore.MediaColumns.DATE_ADDED,
+                MediaStore.MediaColumns.MIME_TYPE,
+                MediaStore.MediaColumns.RELATIVE_PATH,
+                MediaStore.MediaColumns.DURATION
+            )
+        }
         val selection = "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?"
         val selectionArgs = arrayOf("%$SUBFOLDER%")
         val sortOrder = "${MediaStore.MediaColumns.DATE_ADDED} DESC"
@@ -291,6 +303,7 @@ object MediaExporter {
                 val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE)
                 val dateCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_ADDED)
                 val mimeCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.MIME_TYPE)
+                val durCol = cursor.getColumnIndex(MediaStore.MediaColumns.DURATION)
 
                 while (cursor.moveToNext()) {
                     val id = cursor.getLong(idCol)
@@ -300,6 +313,7 @@ object MediaExporter {
                         SavedMediaKind.AUDIO -> "audio/*"
                         SavedMediaKind.VIDEO -> "video/*"
                     }
+                    val durationMs = if (durCol >= 0) cursor.getLong(durCol).coerceAtLeast(0L) else 0L
                     result.add(
                         DownloadedMediaItem(
                             uri = uri,
@@ -307,7 +321,8 @@ object MediaExporter {
                             sizeBytes = cursor.getLong(sizeCol),
                             dateAddedSeconds = cursor.getLong(dateCol),
                             kind = kind,
-                            mimeType = cursor.getString(mimeCol) ?: defaultMime
+                            mimeType = cursor.getString(mimeCol) ?: defaultMime,
+                            durationMs = durationMs
                         )
                     )
                 }

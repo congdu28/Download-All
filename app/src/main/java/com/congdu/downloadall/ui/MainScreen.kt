@@ -470,10 +470,10 @@ fun MainScreen(
                                     }
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    val (dotColor, statusText) = when (val st = engineState) {
-                                        is EngineState.Initializing -> Color(0xFFF59E0B) to "Đang khởi tạo..."
-                                        is EngineState.Ready -> BrandEmerald to "Sẵn sàng • yt-dlp ${st.ytDlpVersion.take(10)}"
-                                        is EngineState.Error -> MaterialTheme.colorScheme.error to "Lỗi khởi tạo"
+                                    val (dotColor, statusText) = when (engineState) {
+                                        is EngineState.Initializing -> Color(0xFFF59E0B) to "Đang khởi tạo... • CD"
+                                        is EngineState.Ready -> BrandEmerald to "Sẵn sàng • CD"
+                                        is EngineState.Error -> MaterialTheme.colorScheme.error to "Lỗi khởi tạo • CD"
                                     }
                                     Box(
                                         modifier = Modifier
