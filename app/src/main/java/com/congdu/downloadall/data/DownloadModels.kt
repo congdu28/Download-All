@@ -3,8 +3,15 @@ package com.congdu.downloadall.data
 import android.net.Uri
 
 enum class MediaType(val label: String) {
-    VIDEO("Video (MP4)"),
-    AUDIO("Nhạc (Audio)")
+    VIDEO("Video"),
+    AUDIO("Nhạc"),
+    IMAGE("Ảnh")
+}
+
+enum class SavedMediaKind {
+    VIDEO,
+    AUDIO,
+    IMAGE
 }
 
 enum class VideoQuality(val label: String, val formatSpec: String) {
@@ -55,6 +62,6 @@ data class DownloadedMediaItem(
     val displayName: String,
     val sizeBytes: Long,
     val dateAddedSeconds: Long,
-    val isAudio: Boolean,
+    val kind: SavedMediaKind,
     val mimeType: String
 )

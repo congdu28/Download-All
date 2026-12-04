@@ -18,6 +18,7 @@ import com.congdu.downloadall.data.AudioFormat
 import com.congdu.downloadall.data.CookieStorage
 import com.congdu.downloadall.data.DownloadRequestConfig
 import com.congdu.downloadall.data.DownloadTaskState
+import com.congdu.downloadall.data.ImageDownloader
 import com.congdu.downloadall.data.MediaExporter
 import com.congdu.downloadall.data.MediaType
 import com.congdu.downloadall.data.VideoQuality
@@ -123,33 +124,60 @@ class DownloadService : Service() {
             val baseDir = getExternalFilesDir("staging") ?: File(cacheDir, "staging")
             val stagingDir = File(baseDir, "job_${System.currentTimeMillis()}").apply { mkdirs() }
             try {
-                if (!DownloadAllApp.ensureEngineInitializedSync(applicationContext)) {
-                    val err = (DownloadAllApp.engineState.value as? com.congdu.downloadall.EngineState.Error)?.message
-                        ?: "Không thể khởi tạo lõi yt-dlp"
-                    DownloadStateHolder.updateState(DownloadTaskState.Failed(err))
-                    showResultNotification("Tải thất bại", err)
-                    return@launch
-                }
-
-                val request = buildYoutubeDLRequest(config, stagingDir)
                 var lastNotifUpdate = 0L
 
-                YoutubeDL.getInstance().execute(request, PROCESS_ID) { progress, etaInSeconds, line ->
-                    val cleanLine = line.trim().ifEmpty { "Đang tải..." }
-                    DownloadStateHolder.updateState(
-                        DownloadTaskState.Running(
-                            url = config.url,
-                            progress = progress,
-                            etaSeconds = etaInSeconds,
-                            statusLine = cleanLine
+                if (config.mediaType == MediaType.IMAGE) {
+                    ImageDownloader.downloadImagesToStaging(
+                        context = applicationContext,
+                        rawUrl = config.url,
+                        stagingDir = stagingDir,
+                        useCookies = config.useCookies,
+                        isCancelled = isCancelledFlag
+                    ) { progress, statusLine ->
+                        DownloadStateHolder.updateState(
+                            DownloadTaskState.Running(
+                                url = config.url,
+                                progress = progress,
+                                etaSeconds = -1L,
+                                statusLine = statusLine
+                            )
                         )
-                    )
-                    val now = System.currentTimeMillis()
-                    if (now - lastNotifUpdate >= 500L) {
-                        lastNotifUpdate = now
-                        val pct = if (progress >= 0f) progress.toInt().coerceIn(0, 100) else -1
-                        val title = if (pct >= 0) "Đang tải ($pct%)" else "Đang xử lý..."
-                        updateProgressNotification(title, cleanLine, pct)
+                        val now = System.currentTimeMillis()
+                        if (now - lastNotifUpdate >= 400L) {
+                            lastNotifUpdate = now
+                            val pct = if (progress >= 0f) progress.toInt().coerceIn(0, 100) else -1
+                            val title = if (pct >= 0) "Đang tải ảnh ($pct%)" else "Đang phân tích ảnh..."
+                            updateProgressNotification(title, statusLine, pct)
+                        }
+                    }
+                } else {
+                    if (!DownloadAllApp.ensureEngineInitializedSync(applicationContext)) {
+                        val err = (DownloadAllApp.engineState.value as? com.congdu.downloadall.EngineState.Error)?.message
+                            ?: "Không thể khởi tạo lõi yt-dlp"
+                        DownloadStateHolder.updateState(DownloadTaskState.Failed(err))
+                        showResultNotification("Tải thất bại", err)
+                        return@launch
+                    }
+
+                    val request = buildYoutubeDLRequest(config, stagingDir)
+
+                    YoutubeDL.getInstance().execute(request, PROCESS_ID) { progress, etaInSeconds, line ->
+                        val cleanLine = line.trim().ifEmpty { "Đang tải..." }
+                        DownloadStateHolder.updateState(
+                            DownloadTaskState.Running(
+                                url = config.url,
+                                progress = progress,
+                                etaSeconds = etaInSeconds,
+                                statusLine = cleanLine
+                            )
+                        )
+                        val now = System.currentTimeMillis()
+                        if (now - lastNotifUpdate >= 500L) {
+                            lastNotifUpdate = now
+                            val pct = if (progress >= 0f) progress.toInt().coerceIn(0, 100) else -1
+                            val title = if (pct >= 0) "Đang tải ($pct%)" else "Đang xử lý..."
+                            updateProgressNotification(title, cleanLine, pct)
+                        }
                     }
                 }
 
@@ -170,7 +198,7 @@ class DownloadService : Service() {
                 val exported = MediaExporter.exportStagingFiles(
                     context = applicationContext,
                     stagingDir = stagingDir,
-                    isAudioPreferred = config.mediaType == MediaType.AUDIO
+                    preferredMediaType = config.mediaType
                 )
 
                 if (exported.isEmpty()) {
@@ -230,6 +258,8 @@ class DownloadService : Service() {
                 request.addOption("-f", config.videoQuality.formatSpec)
                 request.addOption("--merge-output-format", "mp4")
             }
+
+            MediaType.IMAGE -> Unit
         }
 
         if (config.useAria2c) {

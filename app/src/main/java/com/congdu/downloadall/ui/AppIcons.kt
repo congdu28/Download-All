@@ -296,6 +296,42 @@ object AppVectorIcons {
         }.build()
     }
 
+    val Image: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "Image",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(5f, 4f)
+                horizontalLineTo(19f)
+                quadTo(21f, 4f, 21f, 6f)
+                verticalLineTo(18f)
+                quadTo(21f, 20f, 19f, 20f)
+                horizontalLineTo(5f)
+                quadTo(3f, 20f, 3f, 18f)
+                verticalLineTo(6f)
+                quadTo(3f, 4f, 5f, 4f)
+                close()
+                moveTo(4f, 16.5f)
+                lineTo(9.5f, 11.5f)
+                lineTo(13.5f, 15.5f)
+                lineTo(16.5f, 12.5f)
+                lineTo(20.5f, 16.5f)
+                moveTo(10f, 8.5f)
+                arcTo(1.5f, 1.5f, 0f, true, true, 7f, 8.5f)
+                arcTo(1.5f, 1.5f, 0f, true, true, 10f, 8.5f)
+            }
+        }.build()
+    }
+
     val Key: ImageVector by lazy {
         ImageVector.Builder(
             name = "Key",

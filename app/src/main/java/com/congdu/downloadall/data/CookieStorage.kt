@@ -3,6 +3,7 @@ package com.congdu.downloadall.data
 import android.content.Context
 import android.webkit.CookieManager
 import java.io.File
+import java.net.URI
 
 data class CookiePlatform(
     val name: String,
@@ -66,10 +67,37 @@ object CookieStorage {
     }.getOrDefault(emptyList())
 
     /**
-     * Reads cookies from Android WebView CookieManager for [platform] and merges them into
-     * Netscape cookies.txt format so yt-dlp can use `--cookies`.
+     * Builds an HTTP `Cookie` header for [targetUrl] from saved Netscape cookies.txt
+     * (used by ImageDownloader when fetching Instagram/Threads/Facebook/X pages).
      */
-    fun saveCookiesFromWebView(context: Context, platform: CookiePlatform): Int {
+    fun getCookieHeaderForUrl(context: Context, targetUrl: String): String? = runCatching {
+        val file = getCookiesFile(context)
+        if (!file.exists()) return null
+        val host = URI(targetUrl).host?.lowercase() ?: return null
+        val pairs = mutableListOf<String>()
+        file.readLines()
+            .filter { it.isNotBlank() && !it.startsWith("#") }
+            .forEach { line ->
+                val parts = line.split("\t")
+                if (parts.size >= 7) {
+                    val domain = parts[0].trimStart('.').lowercase()
+                    if (host == domain || host.endsWith(".$domain")) {
+                        pairs.add("${parts[5]}=${parts[6]}")
+                    }
+                }
+            }
+        pairs.takeIf { it.isNotEmpty() }?.joinToString("; ")
+    }.getOrNull()
+
+    /**
+     * Reads cookies from Android WebView CookieManager for [platform] and [currentUrl],
+     * then merges them into Netscape cookies.txt format so yt-dlp can use `--cookies`.
+     */
+    fun saveCookiesFromWebView(
+        context: Context,
+        platform: CookiePlatform,
+        currentUrl: String? = null
+    ): Int = runCatching {
         val cookieManager = CookieManager.getInstance()
         cookieManager.flush()
 
@@ -87,12 +115,20 @@ object CookieStorage {
                 }
         }
 
+        val urlsToRead = buildSet {
+            addAll(platform.cookieDomains)
+            if (!currentUrl.isNullOrBlank() && currentUrl.startsWith("http")) {
+                add(currentUrl)
+            }
+        }
+
         var addedCount = 0
         val expiry = (System.currentTimeMillis() / 1000L) + 31_536_000L // +1 year
 
-        for (url in platform.cookieDomains) {
+        for (url in urlsToRead) {
             val rawCookie = cookieManager.getCookie(url) ?: continue
-            val host = url.removePrefix("https://").removePrefix("http://").substringBefore("/")
+            val host = runCatching { URI(url).host }.getOrNull()
+                ?: url.removePrefix("https://").removePrefix("http://").substringBefore("/")
             val domain = if (host.startsWith("www.") || host.startsWith("m.")) {
                 "." + host.substringAfter(".")
             } else {
@@ -123,8 +159,8 @@ object CookieStorage {
             file.writeText(content)
         }
 
-        return addedCount
-    }
+        addedCount
+    }.getOrDefault(0)
 
     fun clearCookies(context: Context) {
         runCatching { getCookiesFile(context).delete() }

@@ -101,9 +101,11 @@ import com.congdu.downloadall.data.DownloadTaskState
 import com.congdu.downloadall.data.DownloadedMediaItem
 import com.congdu.downloadall.data.MediaExporter
 import com.congdu.downloadall.data.MediaType
+import com.congdu.downloadall.data.SavedMediaKind
 import com.congdu.downloadall.data.VideoQuality
 import com.congdu.downloadall.service.DownloadService
 import com.congdu.downloadall.service.DownloadStateHolder
+import com.congdu.downloadall.ui.theme.BrandAmber
 import com.congdu.downloadall.ui.theme.BrandBlue
 import com.congdu.downloadall.ui.theme.BrandCyan
 import com.congdu.downloadall.ui.theme.BrandEmerald
@@ -224,24 +226,6 @@ fun MainScreen(
         )
     }
 
-    // Cookie Login Dialog
-    activeCookiePlatform?.let { platform ->
-        CookieLoginDialog(
-            platform = platform,
-            onSaveCookies = {
-                val count = CookieStorage.saveCookiesFromWebView(context, platform)
-                savedCookieDomains = CookieStorage.getSavedDomains(context)
-                activeCookiePlatform = null
-                Toast.makeText(
-                    context,
-                    if (count > 0) "Đã lưu $count cookie cho ${platform.name}" else "Chưa tìm thấy cookie, hãy đăng nhập trước",
-                    Toast.LENGTH_SHORT
-                ).show()
-            },
-            onDismiss = { activeCookiePlatform = null }
-        )
-    }
-
     val triggerApkInstall: (AppReleaseInfo) -> Unit = { release ->
         if (!isDownloadingApk) {
             isDownloadingApk = true
@@ -268,7 +252,8 @@ fun MainScreen(
         }
     }
 
-    Scaffold(
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
         topBar = {
             TopAppBar(
                 title = {
@@ -470,6 +455,25 @@ fun MainScreen(
                 }
             }
         }
+        }
+
+        // Full-screen in-Activity WebView overlay for Cookie Login (fixes blank white screen bug)
+        activeCookiePlatform?.let { platform ->
+            CookieLoginOverlay(
+                platform = platform,
+                onSaveCookies = { currentUrl ->
+                    val count = CookieStorage.saveCookiesFromWebView(context, platform, currentUrl)
+                    savedCookieDomains = CookieStorage.getSavedDomains(context)
+                    activeCookiePlatform = null
+                    Toast.makeText(
+                        context,
+                        if (count > 0) "Đã lưu $count cookie cho ${platform.name}" else "Chưa tìm thấy cookie, hãy đăng nhập xong rồi bấm Lưu",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                },
+                onDismiss = { activeCookiePlatform = null }
+            )
+        }
     }
 }
 
@@ -639,13 +643,13 @@ private fun DownloadTab(
                     }
                 )
 
-                // Segmented Mode Toggle (Video vs Music)
+                // Segmented Mode Toggle (Video vs Music vs Image)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     ModeCardButton(
-                        label = "Video (MP4)",
+                        label = "Video",
                         icon = AppVectorIcons.Video,
                         selected = mediaType == MediaType.VIDEO,
                         gradient = listOf(BrandCyan, BrandBlue),
@@ -653,35 +657,55 @@ private fun DownloadTab(
                         modifier = Modifier.weight(1f)
                     )
                     ModeCardButton(
-                        label = "Nhạc (Audio)",
+                        label = "Nhạc",
                         icon = AppVectorIcons.Music,
                         selected = mediaType == MediaType.AUDIO,
                         gradient = listOf(BrandViolet, BrandPink),
                         onClick = { onMediaTypeChange(MediaType.AUDIO) },
                         modifier = Modifier.weight(1f)
                     )
+                    ModeCardButton(
+                        label = "Ảnh",
+                        icon = AppVectorIcons.Image,
+                        selected = mediaType == MediaType.IMAGE,
+                        gradient = listOf(BrandEmerald, BrandCyan),
+                        onClick = { onMediaTypeChange(MediaType.IMAGE) },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
 
-                // Quality / Audio Format selector
-                if (mediaType == MediaType.VIDEO) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        VideoQuality.entries.forEach { quality ->
-                            FilterChip(
-                                selected = videoQuality == quality,
-                                onClick = { onVideoQualityChange(quality) },
-                                label = { Text(quality.label, fontWeight = FontWeight.Medium) }
-                            )
+                // Quality / Audio Format / Image tip selector
+                when (mediaType) {
+                    MediaType.VIDEO -> {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            VideoQuality.entries.forEach { quality ->
+                                FilterChip(
+                                    selected = videoQuality == quality,
+                                    onClick = { onVideoQualityChange(quality) },
+                                    label = { Text(quality.label, fontWeight = FontWeight.Medium) }
+                                )
+                            }
                         }
                     }
-                } else {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AudioFormat.entries.forEach { format ->
-                            FilterChip(
-                                selected = audioFormat == format,
-                                onClick = { onAudioFormatChange(format) },
-                                label = { Text(format.label, fontWeight = FontWeight.Medium) }
-                            )
+
+                    MediaType.AUDIO -> {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            AudioFormat.entries.forEach { format ->
+                                FilterChip(
+                                    selected = audioFormat == format,
+                                    onClick = { onAudioFormatChange(format) },
+                                    label = { Text(format.label, fontWeight = FontWeight.Medium) }
+                                )
+                            }
                         }
+                    }
+
+                    MediaType.IMAGE -> {
+                        Text(
+                            text = "Hỗ trợ tải ảnh trực tiếp, bài nhiều ảnh trên X, TikTok Photo, Instagram, Threads, Facebook & ảnh bìa YouTube (lưu vào Pictures/DownloadAll).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
@@ -702,11 +726,14 @@ private fun DownloadTab(
                 Text("Hủy tải xuống", fontWeight = FontWeight.Bold)
             }
         } else {
-            val enabled = isEngineReady && urlInput.isNotBlank()
-            val btnBrush = if (enabled) {
+            val canStart = (isEngineReady || mediaType == MediaType.IMAGE) && urlInput.isNotBlank()
+            val btnBrush = if (canStart) {
                 Brush.horizontalGradient(
-                    if (mediaType == MediaType.VIDEO) listOf(BrandCyan, BrandBlue, BrandViolet)
-                    else listOf(BrandViolet, BrandPink)
+                    when (mediaType) {
+                        MediaType.VIDEO -> listOf(BrandCyan, BrandBlue, BrandViolet)
+                        MediaType.AUDIO -> listOf(BrandViolet, BrandPink)
+                        MediaType.IMAGE -> listOf(BrandEmerald, BrandCyan)
+                    }
                 )
             } else {
                 Brush.horizontalGradient(
@@ -723,11 +750,11 @@ private fun DownloadTab(
                     .height(54.dp)
                     .clip(RoundedCornerShape(16.dp))
                     .background(btnBrush)
-                    .clickable(enabled = enabled, onClick = onStartDownload),
+                    .clickable(enabled = canStart, onClick = onStartDownload),
                 contentAlignment = Alignment.Center
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (!isEngineReady && engineState is EngineState.Initializing) {
+                    if (!isEngineReady && mediaType != MediaType.IMAGE && engineState is EngineState.Initializing) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(20.dp),
                             strokeWidth = 2.dp,
@@ -743,12 +770,16 @@ private fun DownloadTab(
                         Icon(
                             imageVector = AppVectorIcons.Download,
                             contentDescription = null,
-                            tint = if (enabled) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                            tint = if (canStart) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = if (mediaType == MediaType.VIDEO) "Tải Video ngay" else "Tải Nhạc ngay",
-                            color = if (enabled) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                            text = when (mediaType) {
+                                MediaType.VIDEO -> "Tải Video ngay"
+                                MediaType.AUDIO -> "Tải Nhạc ngay"
+                                MediaType.IMAGE -> "Tải Ảnh ngay"
+                            },
+                            color = if (canStart) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
@@ -1030,6 +1061,11 @@ private fun LibraryTab(
 ) {
     val context = LocalContext.current
     val dateFormat = remember { SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()) }
+    var selectedFilter by remember { mutableStateOf<SavedMediaKind?>(null) }
+
+    val filteredItems = remember(items, selectedFilter) {
+        if (selectedFilter == null) items else items.filter { it.kind == selectedFilter }
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -1040,9 +1076,9 @@ private fun LibraryTab(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column {
-                Text("Thư viện (${items.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text("Thư viện (${filteredItems.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Text(
-                    "Movies/DownloadAll & Music/DownloadAll",
+                    "Movies / Music / Pictures → DownloadAll",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1052,7 +1088,36 @@ private fun LibraryTab(
             }
         }
 
-        if (items.isEmpty()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            FilterChip(
+                selected = selectedFilter == null,
+                onClick = { selectedFilter = null },
+                label = { Text("Tất cả (${items.size})") }
+            )
+            FilterChip(
+                selected = selectedFilter == SavedMediaKind.VIDEO,
+                onClick = { selectedFilter = SavedMediaKind.VIDEO },
+                label = { Text("Video") }
+            )
+            FilterChip(
+                selected = selectedFilter == SavedMediaKind.AUDIO,
+                onClick = { selectedFilter = SavedMediaKind.AUDIO },
+                label = { Text("Nhạc") }
+            )
+            FilterChip(
+                selected = selectedFilter == SavedMediaKind.IMAGE,
+                onClick = { selectedFilter = SavedMediaKind.IMAGE },
+                label = { Text("Ảnh") }
+            )
+        }
+
+        if (filteredItems.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(
@@ -1063,7 +1128,7 @@ private fun LibraryTab(
                     )
                     Spacer(Modifier.height(10.dp))
                     Text(
-                        "Chưa có tệp nào được tải xuống",
+                        "Chưa có tệp nào trong mục này",
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -1074,7 +1139,7 @@ private fun LibraryTab(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 contentPadding = PaddingValues(16.dp)
             ) {
-                items(items, key = { it.uri.toString() }) { item ->
+                items(filteredItems, key = { it.uri.toString() }) { item ->
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1087,20 +1152,20 @@ private fun LibraryTab(
                                 .padding(12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            val (iconVec, badgeColors) = when (item.kind) {
+                                SavedMediaKind.VIDEO -> AppVectorIcons.Video to listOf(BrandCyan, BrandBlue)
+                                SavedMediaKind.AUDIO -> AppVectorIcons.Music to listOf(BrandViolet, BrandPink)
+                                SavedMediaKind.IMAGE -> AppVectorIcons.Image to listOf(BrandEmerald, BrandAmber)
+                            }
                             Box(
                                 modifier = Modifier
                                     .size(44.dp)
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(
-                                        Brush.linearGradient(
-                                            if (item.isAudio) listOf(BrandViolet, BrandPink)
-                                            else listOf(BrandCyan, BrandBlue)
-                                        )
-                                    ),
+                                    .background(Brush.linearGradient(badgeColors)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    imageVector = if (item.isAudio) AppVectorIcons.Music else AppVectorIcons.Video,
+                                    imageVector = iconVec,
                                     contentDescription = null,
                                     tint = Color.White,
                                     modifier = Modifier.size(22.dp)

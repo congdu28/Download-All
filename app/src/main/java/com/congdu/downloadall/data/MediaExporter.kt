@@ -18,30 +18,43 @@ object MediaExporter {
 
     private val audioExtensions = setOf("mp3", "m4a", "opus", "ogg", "flac", "wav", "aac")
     private val videoExtensions = setOf("mp4", "mkv", "webm", "mov", "3gp", "avi")
-    private val ignoredExtensions = setOf("part", "ytdl", "temp", "webp", "jpg", "jpeg", "png", "description", "json")
+    private val imageExtensions = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "avif")
+    private val ignoredExtensions = setOf("part", "ytdl", "temp", "description", "json")
 
-    fun exportStagingFiles(context: Context, stagingDir: File, isAudioPreferred: Boolean): List<String> {
+    fun exportStagingFiles(
+        context: Context,
+        stagingDir: File,
+        preferredMediaType: MediaType
+    ): List<String> {
         val exportedNames = mutableListOf<String>()
         val files = stagingDir.listFiles()
             ?.filter { file ->
-                file.isFile &&
-                    file.length() > 0 &&
-                    file.extension.lowercase() !in ignoredExtensions &&
-                    !file.name.endsWith(".part")
+                val ext = file.extension.lowercase()
+                val isIgnored = ext in ignoredExtensions || file.name.endsWith(".part")
+                val skipThumbForVideoAudio = preferredMediaType != MediaType.IMAGE && ext in imageExtensions
+                file.isFile && file.length() > 0 && !isIgnored && !skipThumbForVideoAudio
             }
             .orEmpty()
 
         for (file in files) {
             val ext = file.extension.lowercase()
-            val isAudio = ext in audioExtensions || (isAudioPreferred && ext !in videoExtensions)
+            val kind = when {
+                ext in imageExtensions || preferredMediaType == MediaType.IMAGE -> SavedMediaKind.IMAGE
+                ext in audioExtensions || (preferredMediaType == MediaType.AUDIO && ext !in videoExtensions) -> SavedMediaKind.AUDIO
+                else -> SavedMediaKind.VIDEO
+            }
             val mimeType = MimeTypeMap.getSingleton()
                 .getMimeTypeFromExtension(ext)
-                ?: if (isAudio) "audio/*" else "video/mp4"
+                ?: when (kind) {
+                    SavedMediaKind.IMAGE -> "image/jpeg"
+                    SavedMediaKind.AUDIO -> "audio/*"
+                    SavedMediaKind.VIDEO -> "video/mp4"
+                }
 
             val savedName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                saveToMediaStoreQ(context, file, isAudio, mimeType)
+                saveToMediaStoreQ(context, file, kind, mimeType)
             } else {
-                saveToLegacyPublicDir(context, file, isAudio, mimeType)
+                saveToLegacyPublicDir(context, file, kind, mimeType)
             }
 
             if (savedName != null) {
@@ -54,15 +67,16 @@ object MediaExporter {
     private fun saveToMediaStoreQ(
         context: Context,
         sourceFile: File,
-        isAudio: Boolean,
+        kind: SavedMediaKind,
         mimeType: String
     ): String? {
         val resolver = context.contentResolver
-        val (collection, relativePath) = if (isAudio) {
-            MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY) to
+        val (collection, relativePath) = when (kind) {
+            SavedMediaKind.IMAGE -> MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY) to
+                "${Environment.DIRECTORY_PICTURES}/$SUBFOLDER"
+            SavedMediaKind.AUDIO -> MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY) to
                 "${Environment.DIRECTORY_MUSIC}/$SUBFOLDER"
-        } else {
-            MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY) to
+            SavedMediaKind.VIDEO -> MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY) to
                 "${Environment.DIRECTORY_MOVIES}/$SUBFOLDER"
         }
 
@@ -95,11 +109,15 @@ object MediaExporter {
     private fun saveToLegacyPublicDir(
         context: Context,
         sourceFile: File,
-        isAudio: Boolean,
+        kind: SavedMediaKind,
         mimeType: String
     ): String? {
         val baseDir = Environment.getExternalStoragePublicDirectory(
-            if (isAudio) Environment.DIRECTORY_MUSIC else Environment.DIRECTORY_MOVIES
+            when (kind) {
+                SavedMediaKind.IMAGE -> Environment.DIRECTORY_PICTURES
+                SavedMediaKind.AUDIO -> Environment.DIRECTORY_MUSIC
+                SavedMediaKind.VIDEO -> Environment.DIRECTORY_MOVIES
+            }
         )
         val targetDir = File(baseDir, SUBFOLDER).apply { mkdirs() }
         val targetFile = File(targetDir, sourceFile.name)
@@ -120,19 +138,13 @@ object MediaExporter {
     fun loadDownloadedItems(context: Context): List<DownloadedMediaItem> {
         val items = mutableListOf<DownloadedMediaItem>()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            items += queryMediaStore(
-                context = context,
-                collection = MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
-                isAudio = false
-            )
-            items += queryMediaStore(
-                context = context,
-                collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-                isAudio = true
-            )
+            items += queryMediaStore(context, MediaStore.Video.Media.EXTERNAL_CONTENT_URI, SavedMediaKind.VIDEO)
+            items += queryMediaStore(context, MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, SavedMediaKind.AUDIO)
+            items += queryMediaStore(context, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, SavedMediaKind.IMAGE)
         } else {
-            items += loadLegacyDir(context, isAudio = false)
-            items += loadLegacyDir(context, isAudio = true)
+            items += loadLegacyDir(context, SavedMediaKind.VIDEO)
+            items += loadLegacyDir(context, SavedMediaKind.AUDIO)
+            items += loadLegacyDir(context, SavedMediaKind.IMAGE)
         }
         return items.sortedByDescending { it.dateAddedSeconds }
     }
@@ -140,7 +152,7 @@ object MediaExporter {
     private fun queryMediaStore(
         context: Context,
         collection: Uri,
-        isAudio: Boolean
+        kind: SavedMediaKind
     ): List<DownloadedMediaItem> {
         val result = mutableListOf<DownloadedMediaItem>()
         val projection = arrayOf(
@@ -172,14 +184,19 @@ object MediaExporter {
                 while (cursor.moveToNext()) {
                     val id = cursor.getLong(idCol)
                     val uri = ContentUris.withAppendedId(collection, id)
+                    val defaultMime = when (kind) {
+                        SavedMediaKind.IMAGE -> "image/*"
+                        SavedMediaKind.AUDIO -> "audio/*"
+                        SavedMediaKind.VIDEO -> "video/*"
+                    }
                     result.add(
                         DownloadedMediaItem(
                             uri = uri,
                             displayName = cursor.getString(nameCol) ?: "Media",
                             sizeBytes = cursor.getLong(sizeCol),
                             dateAddedSeconds = cursor.getLong(dateCol),
-                            isAudio = isAudio,
-                            mimeType = cursor.getString(mimeCol) ?: if (isAudio) "audio/*" else "video/*"
+                            kind = kind,
+                            mimeType = cursor.getString(mimeCol) ?: defaultMime
                         )
                     )
                 }
@@ -189,9 +206,13 @@ object MediaExporter {
     }
 
     @Suppress("DEPRECATION")
-    private fun loadLegacyDir(context: Context, isAudio: Boolean): List<DownloadedMediaItem> {
+    private fun loadLegacyDir(context: Context, kind: SavedMediaKind): List<DownloadedMediaItem> {
         val baseDir = Environment.getExternalStoragePublicDirectory(
-            if (isAudio) Environment.DIRECTORY_MUSIC else Environment.DIRECTORY_MOVIES
+            when (kind) {
+                SavedMediaKind.IMAGE -> Environment.DIRECTORY_PICTURES
+                SavedMediaKind.AUDIO -> Environment.DIRECTORY_MUSIC
+                SavedMediaKind.VIDEO -> Environment.DIRECTORY_MOVIES
+            }
         )
         val targetDir = File(baseDir, SUBFOLDER)
         if (!targetDir.exists()) return emptyList()
@@ -199,9 +220,14 @@ object MediaExporter {
         return targetDir.listFiles()
             ?.filter { it.isFile }
             ?.map { file ->
+                val defaultMime = when (kind) {
+                    SavedMediaKind.IMAGE -> "image/jpeg"
+                    SavedMediaKind.AUDIO -> "audio/*"
+                    SavedMediaKind.VIDEO -> "video/mp4"
+                }
                 val mime = MimeTypeMap.getSingleton()
                     .getMimeTypeFromExtension(file.extension.lowercase())
-                    ?: if (isAudio) "audio/*" else "video/mp4"
+                    ?: defaultMime
                 val uri = FileProvider.getUriForFile(
                     context,
                     "${context.packageName}.fileprovider",
@@ -212,7 +238,7 @@ object MediaExporter {
                     displayName = file.name,
                     sizeBytes = file.length(),
                     dateAddedSeconds = file.lastModified() / 1000L,
-                    isAudio = isAudio,
+                    kind = kind,
                     mimeType = mime
                 )
             }

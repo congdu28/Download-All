@@ -76,9 +76,8 @@ jobs:
             - **`DownloadAll-${{ steps.release_tag.outputs.tag }}-arm64-v8a.apk`** *(Khuyên dùng)*: Nhẹ, tối ưu cho hầu hết điện thoại Android hiện đại (64-bit).
             - **`DownloadAll-${{ steps.release_tag.outputs.tag }}-armeabi-v7a.apk`**: Dành cho điện thoại Android đời cũ (32-bit).
 
-            ### Thay đổi quan trọng ở bản ${{ steps.release_tag.outputs.tag }}
-            - Sửa triệt để lỗi **crash khi mở app** (giữ đầy đủ quy tắc R8 cho `org.apache.commons` & `youtubedl-android`, bắt lỗi an toàn `Throwable`).
-            - Dùng **chữ ký số cố định (keystore riêng)** giúp các bản sau cài đè cập nhật trực tiếp không bị xung đột gói *(Lưu ý: nếu đang cài bản `v1.0.0` hoặc `v1.1.0` cũ thì chỉ cần gỡ 1 lần duy nhất trước khi cài `v1.2.0`, từ bản này trở đi sẽ cài đè mượt mà)*.
-            - Gắn rõ tên phiên bản vào tên file APK phát hành.
-            - Tối ưu lõi tải: giữ dấu tiếng Việt trong tên file (`--windows-filenames`), sửa lỗi tách nhạc MP3/M4A trên TikTok/FB/IG/Threads, sửa lỗi remux FFmpeg và hoàn thiện Foreground Service + quyền cài APK trong app.
+            ### Tính năng & cải tiến mới
+            - **Thêm chế độ Tải Ảnh (`Pictures/DownloadAll`):** Tải ảnh trực tiếp, bài nhiều ảnh từ X (Twitter), TikTok Photo Slideshow, Instagram, Threads, Facebook, ảnh bìa YouTube và nhiều trang web khác; thêm bộ lọc **Tất cả / Video / Nhạc / Ảnh** trong tab **Đã tải**.
+            - **Sửa triệt để lỗi trắng màn hình khi Đăng nhập lưu Cookie:** Dùng màn hình phủ trực tiếp trong Activity, giả lập Chrome Mobile User-Agent sạch, chặn chuyển hướng deep link app ngoài, hỗ trợ nút Tải lại và Quay lại.
+            - Ký bằng khóa cố định giúp cài đè cập nhật mượt mà trực tiếp ngay trong ứng dụng.
           files: release-apks/*.apk
