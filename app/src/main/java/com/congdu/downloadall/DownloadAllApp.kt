@@ -4,7 +4,6 @@ import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.util.Log
-import com.yausername.aria2c.Aria2c
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import kotlinx.coroutines.CoroutineScope
@@ -58,8 +57,6 @@ class DownloadAllApp : Application() {
             try {
                 YoutubeDL.getInstance().init(this@DownloadAllApp)
                 FFmpeg.getInstance().init(this@DownloadAllApp)
-                runCatching { Aria2c.getInstance().init(this@DownloadAllApp) }
-                    .onFailure { Log.w(TAG, "Aria2c init failed (optional)", it) }
                 val version = runCatching {
                     YoutubeDL.getInstance().version(this@DownloadAllApp) ?: "unknown"
                 }.getOrDefault("unknown")

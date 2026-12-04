@@ -223,8 +223,7 @@ class DownloadService : Service() {
         }
 
         if (config.useAria2c) {
-            request.addOption("--downloader", "libaria2c.so")
-            request.addOption("--external-downloader-args", "aria2c:\"--summary-interval=1 -x 8 -s 8 -k 1M\"")
+            request.addOption("--concurrent-fragments", "4")
         }
 
         if (config.useCookies && CookieStorage.hasCookies(applicationContext)) {

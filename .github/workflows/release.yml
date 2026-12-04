@@ -74,13 +74,14 @@ jobs:
             Ứng dụng Android cá nhân tải video & nhạc từ YouTube, TikTok, Facebook, Instagram, X, Threads và 1.000+ trang web (chạy 100% trên máy bằng `yt-dlp` + `FFmpeg` + `aria2c`, không quảng cáo).
 
             ### Nên tải file APK nào?
-            - **`DownloadAll-arm64-v8a.apk`** *(Khuyên dùng)*: Nhẹ hơn, tương thích với hầu hết điện thoại Android hiện đại.
-            - **`DownloadAll-universal.apk`**: Dùng nếu máy bạn báo không tương thích với bản `arm64-v8a`.
+            - **`DownloadAll-arm64-v8a.apk`** *(Khuyên dùng)*: Nhẹ, tối ưu cho hầu hết điện thoại Android hiện đại (64-bit).
+            - **`DownloadAll-armeabi-v7a.apk`**: Dành cho điện thoại Android đời cũ (32-bit).
 
-            ### Tính năng chính
-            - Dán link hoặc bấm **Chia sẻ (Share)** trực tiếp từ YouTube, TikTok, FB, IG, Threads, X sang **Download All**.
+            ### Tính năng nổi bật
+            - Dán link hoặc bấm **Chia sẻ (Share)** trực tiếp từ YouTube, TikTok, FB, IG, Threads, X (tự nhận diện nền tảng).
             - Tải Video MP4 (Tốt nhất / 1080p / 720p / 480p) hoặc tách Nhạc MP3 (320k) / M4A kèm ảnh bìa.
             - Tải ngầm + thanh tiến độ trên thông báo, tự lưu vào **Thư viện** (`Movies/DownloadAll` & `Music/DownloadAll`).
-            - Cập nhật lõi `yt-dlp` 1 chạm ngay trong mục **Cài đặt**.
-            - Đăng nhập lấy **Cookie cục bộ** cho Facebook, Instagram, Threads, X để tải video riêng tư / yêu cầu đăng nhập.
+            - Hộp thoại **xác nhận trước khi xóa** file đã tải.
+            - **Tự động kiểm tra & cập nhật APK** trực tiếp từ GitHub Releases ngay trong app.
+            - Cập nhật lõi `yt-dlp` 1 chạm & quản lý **Cookie cục bộ** cho Facebook, Instagram, Threads, X.
           files: release-apks/*.apk
