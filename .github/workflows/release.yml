@@ -76,9 +76,11 @@ jobs:
             - **`DownloadAll-${{ steps.release_tag.outputs.tag }}-arm64-v8a.apk`** *(Khuyên dùng)*: Nhẹ, tối ưu cho hầu hết điện thoại Android hiện đại (64-bit).
             - **`DownloadAll-${{ steps.release_tag.outputs.tag }}-armeabi-v7a.apk`**: Dành cho điện thoại Android đời cũ (32-bit).
 
-            ### Tính năng & giao diện mới ở bản ${{ steps.release_tag.outputs.tag }}
-            - **Chọn từng ảnh muốn tải (Multi-Photo Picker):** Với bài viết có nhiều ảnh (TikTok 3 ảnh, X nhiều ảnh, Instagram/Threads...), tab **Ảnh** hiển thị lưới thumbnail từng ảnh kèm ô tick để bạn chọn đúng 1 ảnh hoặc nhiều ảnh muốn lưu, có nút Chọn tất cả / Bỏ chọn.
-            - **6 Logo gốc chuẩn vector & căn chỉnh cân đối:** Vẽ lại logo gốc của YouTube, TikTok, Facebook, Instagram, X, Threads chia đều 6 cột sắc nét.
-            - **Bố cục UI/UX hiện đại với 3 Tab nhỏ `Video` | `Nhạc` | `Ảnh`:** Gọn gàng, thẻ xem trước (thumbnail + tiêu đề + logo nguồn) tinh tế hơn, lưới chọn độ phân giải cân đối 3×2.
-            - Giữ nguyên dung lượng siêu nhẹ **~19 MB** và bộ chống ban IP TikTok HD không logo.
+            ### Tính năng mới ở bản ${{ steps.release_tag.outputs.tag }}
+            - **Phát Video, nghe Nhạc & xem Ảnh trực tiếp ngay trong app (0 MB dung lượng tăng thêm):**
+              - **Trình phát Video:** Chạm ẩn/hiện điều khiển, thanh tua mượt, tua nhanh/lùi 10s, chuyển video Trước / Sau.
+              - **Trình phát Nhạc:** Giao diện hiện đại, thanh tua, nút lặp bài, tua +10s, tự chuyển bài tiếp theo trong thư viện.
+              - **Trình xem Ảnh:** Phóng to/thu nhỏ 1x–4x bằng hai ngón tay (double-tap đặt lại), duyệt ảnh Trước / Sau.
+              - Thêm nút **Phát ngay** ngay trên thông báo tải thành công (vẫn có nút mở bằng ứng dụng ngoài & chia sẻ).
+            - Giữ nguyên dung lượng siêu nhẹ **~19 MB**, 6 logo gốc chuẩn vector và bộ chọn từng ảnh TikTok / X / IG / Threads.
           files: release-apks/*.apk

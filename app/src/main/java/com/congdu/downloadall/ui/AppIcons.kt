@@ -641,6 +641,136 @@ object AppVectorIcons {
         }.build()
     }
 
+    val Pause: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "Pause",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(6f, 5f)
+                horizontalLineTo(10f)
+                verticalLineTo(19f)
+                horizontalLineTo(6f)
+                close()
+                moveTo(14f, 5f)
+                horizontalLineTo(18f)
+                verticalLineTo(19f)
+                horizontalLineTo(14f)
+                close()
+            }
+        }.build()
+    }
+
+    val SkipPrevious: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "SkipPrevious",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(6f, 6f)
+                horizontalLineTo(8.5f)
+                verticalLineTo(18f)
+                horizontalLineTo(6f)
+                close()
+                moveTo(18f, 6f)
+                lineTo(9.5f, 12f)
+                lineTo(18f, 18f)
+                close()
+            }
+        }.build()
+    }
+
+    val SkipNext: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "SkipNext",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(15.5f, 6f)
+                horizontalLineTo(18f)
+                verticalLineTo(18f)
+                horizontalLineTo(15.5f)
+                close()
+                moveTo(6f, 6f)
+                lineTo(14.5f, 12f)
+                lineTo(6f, 18f)
+                close()
+            }
+        }.build()
+    }
+
+    val Repeat: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "Repeat",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(17f, 2f)
+                lineTo(21f, 6f)
+                lineTo(17f, 10f)
+                moveTo(3f, 11f)
+                verticalLineTo(9f)
+                quadTo(3f, 6f, 6f, 6f)
+                horizontalLineTo(21f)
+                moveTo(7f, 22f)
+                lineTo(3f, 18f)
+                lineTo(7f, 14f)
+                moveTo(21f, 13f)
+                verticalLineTo(15f)
+                quadTo(21f, 18f, 18f, 18f)
+                horizontalLineTo(3f)
+            }
+        }.build()
+    }
+
+    val OpenExternal: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "OpenExternal",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(14f, 4f)
+                horizontalLineTo(20f)
+                verticalLineTo(10f)
+                moveTo(10f, 14f)
+                lineTo(20f, 4f)
+                moveTo(18f, 13f)
+                verticalLineTo(18f)
+                quadTo(18f, 20f, 16f, 20f)
+                horizontalLineTo(6f)
+                quadTo(4f, 20f, 4f, 18f)
+                verticalLineTo(8f)
+                quadTo(4f, 6f, 6f, 6f)
+                horizontalLineTo(11f)
+            }
+        }.build()
+    }
+
     val Key: ImageVector by lazy {
         ImageVector.Builder(
             name = "Key",

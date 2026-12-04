@@ -171,6 +171,7 @@ fun MainScreen(
 
     var libraryItems by remember { mutableStateOf<List<DownloadedMediaItem>>(emptyList()) }
     var itemPendingDelete by remember { mutableStateOf<DownloadedMediaItem?>(null) }
+    var activePlayerSession by remember { mutableStateOf<Pair<List<DownloadedMediaItem>, Int>?>(null) }
 
     var storageSettings by remember { mutableStateOf(AppPreferences.getStorageSettings(context)) }
     var savedCookieDomains by remember { mutableStateOf(CookieStorage.getSavedDomains(context)) }
@@ -291,6 +292,34 @@ fun MainScreen(
                 }
             }
         )
+    }
+
+    val openExternalApp: (DownloadedMediaItem) -> Unit = { item ->
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(item.uri, item.mimeType)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        runCatching { context.startActivity(Intent.createChooser(intent, "Mở bằng")) }
+            .onFailure {
+                Toast.makeText(context, "Không tìm thấy ứng dụng để mở tệp này", Toast.LENGTH_SHORT).show()
+            }
+    }
+
+    val shareMediaItem: (DownloadedMediaItem) -> Unit = { item ->
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = item.mimeType
+            putExtra(Intent.EXTRA_STREAM, item.uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(intent, "Chia sẻ tệp"))
+    }
+
+    val openInAppPlayer: (DownloadedMediaItem, List<DownloadedMediaItem>) -> Unit = { clicked, sourceList ->
+        val sameKindList = sourceList.filter { it.kind == clicked.kind }
+        val idx = sameKindList.indexOfFirst { it.uri == clicked.uri }.coerceAtLeast(0)
+        if (sameKindList.isNotEmpty()) {
+            activePlayerSession = sameKindList to idx
+        }
     }
 
     val triggerApkInstall: (AppReleaseInfo) -> Unit = { release ->
@@ -497,6 +526,20 @@ fun MainScreen(
                             },
                             onCancelDownload = { DownloadService.cancel(context) },
                             onOpenLibrary = { selectedTab = 1 },
+                            onPlayLatestDownloaded = {
+                                scope.launch {
+                                    val fresh = withContext(Dispatchers.IO) {
+                                        MediaExporter.loadDownloadedItems(context)
+                                    }
+                                    libraryItems = fresh
+                                    val newest = fresh.firstOrNull()
+                                    if (newest != null) {
+                                        openInAppPlayer(newest, fresh)
+                                    } else {
+                                        selectedTab = 1
+                                    }
+                                }
+                            },
                             onOpenSettings = { selectedTab = 2 },
                             onRetryEngineInit = {
                                 (context.applicationContext as? DownloadAllApp)?.initEngineAsync(context.applicationContext)
@@ -513,24 +556,8 @@ fun MainScreen(
                                     }
                                 }
                             },
-                            onOpenItem = { item ->
-                                val intent = Intent(Intent.ACTION_VIEW).apply {
-                                    setDataAndType(item.uri, item.mimeType)
-                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                }
-                                runCatching { context.startActivity(Intent.createChooser(intent, "Mở bằng")) }
-                                    .onFailure {
-                                        Toast.makeText(context, "Không tìm thấy ứng dụng để mở tệp này", Toast.LENGTH_SHORT).show()
-                                    }
-                            },
-                            onShareItem = { item ->
-                                val intent = Intent(Intent.ACTION_SEND).apply {
-                                    type = item.mimeType
-                                    putExtra(Intent.EXTRA_STREAM, item.uri)
-                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                }
-                                context.startActivity(Intent.createChooser(intent, "Chia sẻ tệp"))
-                            },
+                            onOpenItem = { item -> openInAppPlayer(item, libraryItems) },
+                            onShareItem = { item -> shareMediaItem(item) },
                             onRequestDeleteItem = { item -> itemPendingDelete = item }
                         )
 
@@ -588,6 +615,17 @@ fun MainScreen(
                     }
                 }
             }
+        }
+
+        // Full-screen in-Activity Media Player (Video / Music / Zoomable Photo)
+        activePlayerSession?.let { (playlist, startIdx) ->
+            InAppMediaPlayerOverlay(
+                playlist = playlist,
+                initialIndex = startIdx,
+                onShare = shareMediaItem,
+                onOpenExternal = openExternalApp,
+                onDismiss = { activePlayerSession = null }
+            )
         }
 
         // Full-screen in-Activity WebView overlay for Cookie Login
@@ -700,6 +738,7 @@ private fun DownloadTab(
     onStartDownload: () -> Unit,
     onCancelDownload: () -> Unit,
     onOpenLibrary: () -> Unit,
+    onPlayLatestDownloaded: () -> Unit,
     onOpenSettings: () -> Unit,
     onRetryEngineInit: () -> Unit
 ) {
@@ -1099,7 +1138,8 @@ private fun DownloadTab(
         // 5. Live Progress / Result Card
         DownloadStatusCard(
             state = downloadState,
-            onOpenLibrary = onOpenLibrary
+            onOpenLibrary = onOpenLibrary,
+            onPlayLatest = onPlayLatestDownloaded
         )
 
         // 6. Clean Advanced Options & Storage Footer
@@ -1577,7 +1617,8 @@ private fun OptionSwitchRow(
 @Composable
 private fun DownloadStatusCard(
     state: DownloadTaskState,
-    onOpenLibrary: () -> Unit
+    onOpenLibrary: () -> Unit,
+    onPlayLatest: () -> Unit
 ) {
     AnimatedVisibility(
         visible = state !is DownloadTaskState.Idle,
@@ -1664,11 +1705,21 @@ private fun DownloadStatusCard(
                             Text("Tải thành công!", fontWeight = FontWeight.Bold)
                         }
                         Text(state.summary, style = MaterialTheme.typography.bodySmall)
-                        Button(
-                            onClick = onOpenLibrary,
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            Text("Xem trong Đã tải")
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = onPlayLatest,
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Phát ngay")
+                            }
+                            OutlinedButton(
+                                onClick = onOpenLibrary,
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text("Thư viện")
+                            }
                         }
                     }
                 }
