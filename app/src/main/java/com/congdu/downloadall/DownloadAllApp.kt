@@ -48,8 +48,17 @@ class DownloadAllApp : Application() {
         ).apply {
             description = "Thông báo khi tải xong hoặc có lỗi"
         }
+        val musicChannel = NotificationChannel(
+            CHANNEL_MUSIC,
+            "Trình phát nhạc",
+            NotificationManager.IMPORTANCE_LOW
+        ).apply {
+            description = "Điều khiển phát nhạc nền và màn hình khóa"
+            setShowBadge(false)
+        }
         manager.createNotificationChannel(downloadChannel)
         manager.createNotificationChannel(completeChannel)
+        manager.createNotificationChannel(musicChannel)
     }
 
     fun initEngineAsync(context: Context) {
@@ -67,6 +76,7 @@ class DownloadAllApp : Application() {
         private const val TAG = "DownloadAllApp"
         const val CHANNEL_DOWNLOADS = "download_all_progress"
         const val CHANNEL_COMPLETED = "download_all_completed"
+        const val CHANNEL_MUSIC = "download_all_music_player"
 
         private val isInitializing = AtomicBoolean(false)
         private val initLock = Any()

@@ -126,6 +126,7 @@ import com.congdu.downloadall.data.StorageSettings
 import com.congdu.downloadall.data.VideoQuality
 import com.congdu.downloadall.service.DownloadService
 import com.congdu.downloadall.service.DownloadStateHolder
+import com.congdu.downloadall.service.MusicPlayerController
 import com.congdu.downloadall.ui.theme.BrandAmber
 import com.congdu.downloadall.ui.theme.BrandBlue
 import com.congdu.downloadall.ui.theme.BrandCyan
@@ -168,10 +169,12 @@ fun MainScreen(
     val engineState by DownloadAllApp.engineState.collectAsStateWithLifecycle()
     val downloadState by DownloadStateHolder.state.collectAsStateWithLifecycle()
     val libraryRefreshSignal by DownloadStateHolder.libraryRefreshSignal.collectAsStateWithLifecycle()
+    val musicState by MusicPlayerController.state.collectAsStateWithLifecycle()
 
     var libraryItems by remember { mutableStateOf<List<DownloadedMediaItem>>(emptyList()) }
     var itemPendingDelete by remember { mutableStateOf<DownloadedMediaItem?>(null) }
     var activePlayerSession by remember { mutableStateOf<Pair<List<DownloadedMediaItem>, Int>?>(null) }
+    var showFullMusicPlayer by remember { mutableStateOf(false) }
 
     var storageSettings by remember { mutableStateOf(AppPreferences.getStorageSettings(context)) }
     var savedCookieDomains by remember { mutableStateOf(CookieStorage.getSavedDomains(context)) }
@@ -318,7 +321,15 @@ fun MainScreen(
         val sameKindList = sourceList.filter { it.kind == clicked.kind }
         val idx = sameKindList.indexOfFirst { it.uri == clicked.uri }.coerceAtLeast(0)
         if (sameKindList.isNotEmpty()) {
-            activePlayerSession = sameKindList to idx
+            if (clicked.kind == SavedMediaKind.AUDIO) {
+                MusicPlayerController.playPlaylist(context, sameKindList, idx)
+                showFullMusicPlayer = true
+            } else {
+                if (clicked.kind == SavedMediaKind.VIDEO) {
+                    MusicPlayerController.pauseIfPlaying(context)
+                }
+                activePlayerSession = sameKindList to idx
+            }
         }
     }
 
@@ -398,25 +409,43 @@ fun MainScreen(
                 )
             },
             bottomBar = {
-                NavigationBar {
-                    NavigationBarItem(
-                        selected = selectedTab == 0,
-                        onClick = { selectedTab = 0 },
-                        icon = { Icon(AppVectorIcons.Download, contentDescription = null) },
-                        label = { Text("Tải về") }
-                    )
-                    NavigationBarItem(
-                        selected = selectedTab == 1,
-                        onClick = { selectedTab = 1 },
-                        icon = { Icon(AppVectorIcons.Folder, contentDescription = null) },
-                        label = { Text("Đã tải (${libraryItems.size})") }
-                    )
-                    NavigationBarItem(
-                        selected = selectedTab == 2,
-                        onClick = { selectedTab = 2 },
-                        icon = { Icon(Icons.Default.Settings, contentDescription = null) },
-                        label = { Text(if (availableRelease != null) "Cài đặt •" else "Cài đặt") }
-                    )
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    AnimatedVisibility(
+                        visible = musicState.hasActiveTrack && !showFullMusicPlayer,
+                        enter = fadeIn() + expandVertically(),
+                        exit = fadeOut() + shrinkVertically()
+                    ) {
+                        MusicMiniPlayerBar(
+                            state = musicState,
+                            onExpand = { showFullMusicPlayer = true },
+                            onTogglePlayPause = { MusicPlayerController.togglePlayPause(context) },
+                            onNext = { MusicPlayerController.next(context) },
+                            onClose = {
+                                showFullMusicPlayer = false
+                                MusicPlayerController.stop(context)
+                            }
+                        )
+                    }
+                    NavigationBar {
+                        NavigationBarItem(
+                            selected = selectedTab == 0,
+                            onClick = { selectedTab = 0 },
+                            icon = { Icon(AppVectorIcons.Download, contentDescription = null) },
+                            label = { Text("Tải về") }
+                        )
+                        NavigationBarItem(
+                            selected = selectedTab == 1,
+                            onClick = { selectedTab = 1 },
+                            icon = { Icon(AppVectorIcons.Folder, contentDescription = null) },
+                            label = { Text("Đã tải (${libraryItems.size})") }
+                        )
+                        NavigationBarItem(
+                            selected = selectedTab == 2,
+                            onClick = { selectedTab = 2 },
+                            icon = { Icon(Icons.Default.Settings, contentDescription = null) },
+                            label = { Text(if (availableRelease != null) "Cài đặt •" else "Cài đặt") }
+                        )
+                    }
                 }
             }
         ) { padding ->
@@ -617,7 +646,17 @@ fun MainScreen(
             }
         }
 
-        // Full-screen in-Activity Media Player (Video / Music / Zoomable Photo)
+        // Full-screen Real Music Player (backed by MusicPlaybackService + AudioFocus + MediaSession)
+        if (showFullMusicPlayer && musicState.hasActiveTrack) {
+            FullMusicPlayerOverlay(
+                state = musicState,
+                onMinimize = { showFullMusicPlayer = false },
+                onShare = shareMediaItem,
+                onOpenExternal = openExternalApp
+            )
+        }
+
+        // Full-screen in-Activity Media Player (Video / Zoomable Photo)
         activePlayerSession?.let { (playlist, startIdx) ->
             InAppMediaPlayerOverlay(
                 playlist = playlist,

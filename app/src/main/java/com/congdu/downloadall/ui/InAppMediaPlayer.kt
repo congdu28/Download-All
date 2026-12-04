@@ -4,9 +4,9 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.AudioAttributes
-import android.media.MediaPlayer
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.net.Uri
-import android.text.format.Formatter
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -81,8 +81,6 @@ import com.congdu.downloadall.data.DownloadedMediaItem
 import com.congdu.downloadall.data.SavedMediaKind
 import com.congdu.downloadall.ui.theme.BrandBlue
 import com.congdu.downloadall.ui.theme.BrandCyan
-import com.congdu.downloadall.ui.theme.BrandPink
-import com.congdu.downloadall.ui.theme.BrandViolet
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -127,18 +125,6 @@ fun InAppMediaPlayerOverlay(
                     onClose = onDismiss
                 )
 
-                SavedMediaKind.AUDIO -> AudioPlayerBody(
-                    item = currentItem,
-                    indexLabel = if (playlist.size > 1) "${currentIndex + 1}/${playlist.size}" else null,
-                    hasPrev = hasPrev,
-                    hasNext = hasNext,
-                    onPrev = { if (hasPrev) currentIndex-- },
-                    onNext = { if (hasNext) currentIndex++ },
-                    onShare = { onShare(currentItem) },
-                    onOpenExternal = { onOpenExternal(currentItem) },
-                    onClose = onDismiss
-                )
-
                 SavedMediaKind.IMAGE -> ImageViewerBody(
                     item = currentItem,
                     indexLabel = if (playlist.size > 1) "${currentIndex + 1}/${playlist.size}" else null,
@@ -150,6 +136,8 @@ fun InAppMediaPlayerOverlay(
                     onOpenExternal = { onOpenExternal(currentItem) },
                     onClose = onDismiss
                 )
+
+                SavedMediaKind.AUDIO -> onDismiss()
             }
         }
     }
@@ -218,6 +206,7 @@ private fun VideoPlayerBody(
     onOpenExternal: () -> Unit,
     onClose: () -> Unit
 ) {
+    val context = LocalContext.current
     var videoViewRef by remember { mutableStateOf<VideoView?>(null) }
     var isPrepared by remember { mutableStateOf(false) }
     var isPlaying by remember { mutableStateOf(false) }
@@ -226,6 +215,32 @@ private fun VideoPlayerBody(
     var isSeeking by remember { mutableStateOf(false) }
     var showControls by remember { mutableStateOf(true) }
     var errorText by remember { mutableStateOf<String?>(null) }
+
+    // Request AudioFocus for Video so opening another app pauses Video cleanly too
+    DisposableEffect(Unit) {
+        val am = context.getSystemService(AudioManager::class.java)
+        val focusReq = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                    .build()
+            )
+            .setOnAudioFocusChangeListener { change ->
+                if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+                    runCatching { videoViewRef?.pause() }
+                    isPlaying = false
+                }
+            }
+            .build()
+        runCatching { am?.requestAudioFocus(focusReq) }
+
+        onDispose {
+            runCatching { videoViewRef?.stopPlayback() }
+            runCatching { am?.abandonAudioFocusRequest(focusReq) }
+            videoViewRef = null
+        }
+    }
 
     LaunchedEffect(isPlaying, isPrepared, isSeeking) {
         while (isPrepared && isPlaying && !isSeeking) {
@@ -236,13 +251,6 @@ private fun VideoPlayerBody(
                 }
             }
             delay(250)
-        }
-    }
-
-    DisposableEffect(Unit) {
-        onDispose {
-            runCatching { videoViewRef?.stopPlayback() }
-            videoViewRef = null
         }
     }
 
@@ -437,277 +445,6 @@ private fun VideoPlayerBody(
                                 modifier = Modifier.size(28.dp)
                             )
                         }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AudioPlayerBody(
-    item: DownloadedMediaItem,
-    indexLabel: String?,
-    hasPrev: Boolean,
-    hasNext: Boolean,
-    onPrev: () -> Unit,
-    onNext: () -> Unit,
-    onShare: () -> Unit,
-    onOpenExternal: () -> Unit,
-    onClose: () -> Unit
-) {
-    val context = LocalContext.current
-    var mediaPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
-    var isPrepared by remember { mutableStateOf(false) }
-    var isPlaying by remember { mutableStateOf(false) }
-    var isLooping by remember { mutableStateOf(false) }
-    var durationMs by remember { mutableIntStateOf(0) }
-    var positionMs by remember { mutableIntStateOf(0) }
-    var isSeeking by remember { mutableStateOf(false) }
-    var errorText by remember { mutableStateOf<String?>(null) }
-
-    DisposableEffect(item.uri) {
-        val mp = MediaPlayer()
-        mediaPlayer = mp
-        runCatching {
-            mp.setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .build()
-            )
-            mp.setDataSource(context, item.uri)
-            mp.setOnPreparedListener { player ->
-                isPrepared = true
-                durationMs = player.duration.coerceAtLeast(0)
-                player.isLooping = isLooping
-                player.start()
-                isPlaying = true
-            }
-            mp.setOnCompletionListener {
-                if (!isLooping) {
-                    isPlaying = false
-                    positionMs = durationMs
-                    if (hasNext) {
-                        onNext()
-                    }
-                }
-            }
-            mp.setOnErrorListener { _, _, _ ->
-                errorText = "Không thể phát tệp âm thanh này trong app."
-                isPrepared = true
-                isPlaying = false
-                true
-            }
-            mp.prepareAsync()
-        }.onFailure { err ->
-            errorText = err.message ?: "Lỗi mở tệp âm thanh"
-            isPrepared = true
-        }
-
-        onDispose {
-            runCatching {
-                if (mp.isPlaying) mp.stop()
-                mp.release()
-            }
-            mediaPlayer = null
-        }
-    }
-
-    LaunchedEffect(isPlaying, isPrepared, isSeeking) {
-        while (isPrepared && isPlaying && !isSeeking) {
-            runCatching {
-                mediaPlayer?.let { mp ->
-                    if (mp.isPlaying) {
-                        positionMs = mp.currentPosition.coerceAtLeast(0)
-                    }
-                }
-            }
-            delay(250)
-        }
-    }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color(0xFF1E103B), Color(0xFF0F172A), Color(0xFF070A12))
-                )
-            )
-    ) {
-        PlayerTopBar(
-            title = "Trình phát Nhạc",
-            subtitle = indexLabel?.let { "Bài $it" },
-            onClose = onClose,
-            onShare = onShare,
-            onOpenExternal = onOpenExternal,
-            modifier = Modifier.align(Alignment.TopCenter)
-        )
-
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(horizontal = 24.dp, vertical = 68.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            Spacer(Modifier.height(8.dp))
-
-            // Glowing Music Cover Artwork
-            Box(
-                modifier = Modifier
-                    .size(220.dp)
-                    .clip(RoundedCornerShape(36.dp))
-                    .background(
-                        Brush.linearGradient(
-                            listOf(BrandViolet, BrandPink, BrandBlue)
-                        )
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = AppVectorIcons.Music,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(92.dp)
-                )
-            }
-
-            // Song Title & File Size
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    text = item.displayName,
-                    color = Color.White,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = Formatter.formatShortFileSize(context, item.sizeBytes),
-                    color = Color.White.copy(alpha = 0.65f),
-                    style = MaterialTheme.typography.bodySmall
-                )
-                errorText?.let {
-                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                }
-            }
-
-            // Progress Slider & Playback Controls
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                val safeDuration = durationMs.coerceAtLeast(1)
-                Slider(
-                    value = positionMs.coerceIn(0, safeDuration).toFloat(),
-                    onValueChange = {
-                        isSeeking = true
-                        positionMs = it.toInt()
-                    },
-                    onValueChangeFinished = {
-                        runCatching { mediaPlayer?.seekTo(positionMs) }
-                        isSeeking = false
-                    },
-                    valueRange = 0f..safeDuration.toFloat(),
-                    colors = SliderDefaults.colors(
-                        thumbColor = BrandPink,
-                        activeTrackColor = BrandViolet,
-                        inactiveTrackColor = Color.White.copy(alpha = 0.25f)
-                    )
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(formatTimeMs(positionMs), color = Color.White, fontSize = 12.sp)
-                    Text(formatTimeMs(durationMs), color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp)
-                }
-
-                Spacer(Modifier.height(4.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(onClick = {
-                        isLooping = !isLooping
-                        runCatching { mediaPlayer?.isLooping = isLooping }
-                    }) {
-                        Icon(
-                            AppVectorIcons.Repeat,
-                            contentDescription = "Lặp lại",
-                            tint = if (isLooping) BrandPink else Color.White.copy(alpha = 0.45f),
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-
-                    IconButton(onClick = onPrev, enabled = hasPrev) {
-                        Icon(
-                            AppVectorIcons.SkipPrevious,
-                            contentDescription = "Bài trước",
-                            tint = if (hasPrev) Color.White else Color.White.copy(alpha = 0.3f),
-                            modifier = Modifier.size(30.dp)
-                        )
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .size(66.dp)
-                            .clip(CircleShape)
-                            .background(Brush.linearGradient(listOf(BrandViolet, BrandPink)))
-                            .clickable(enabled = isPrepared && errorText == null) {
-                                val mp = mediaPlayer ?: return@clickable
-                                if (isPlaying) {
-                                    runCatching { mp.pause() }
-                                    isPlaying = false
-                                } else {
-                                    runCatching { mp.start() }
-                                    isPlaying = true
-                                }
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (!isPrepared) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(26.dp),
-                                color = Color.White,
-                                strokeWidth = 2.5.dp
-                            )
-                        } else {
-                            Icon(
-                                imageVector = if (isPlaying) AppVectorIcons.Pause else Icons.Default.PlayArrow,
-                                contentDescription = if (isPlaying) "Tạm dừng" else "Phát",
-                                tint = Color.White,
-                                modifier = Modifier.size(34.dp)
-                            )
-                        }
-                    }
-
-                    IconButton(onClick = onNext, enabled = hasNext) {
-                        Icon(
-                            AppVectorIcons.SkipNext,
-                            contentDescription = "Bài tiếp",
-                            tint = if (hasNext) Color.White else Color.White.copy(alpha = 0.3f),
-                            modifier = Modifier.size(30.dp)
-                        )
-                    }
-
-                    TextButton(onClick = {
-                        val target = (positionMs + 10_000).coerceAtMost(durationMs)
-                        positionMs = target
-                        runCatching { mediaPlayer?.seekTo(target) }
-                    }) {
-                        Text("+10s", color = Color.White.copy(alpha = 0.85f), fontWeight = FontWeight.Bold)
                     }
                 }
             }

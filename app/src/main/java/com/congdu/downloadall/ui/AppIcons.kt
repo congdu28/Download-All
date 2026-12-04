@@ -771,6 +771,135 @@ object AppVectorIcons {
         }.build()
     }
 
+    val Shuffle: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "Shuffle",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(16f, 3f)
+                horizontalLineTo(21f)
+                verticalLineTo(8f)
+                moveTo(4f, 20f)
+                lineTo(21f, 3f)
+                moveTo(21f, 16f)
+                verticalLineTo(21f)
+                horizontalLineTo(16f)
+                moveTo(15f, 15f)
+                lineTo(21f, 21f)
+                moveTo(4f, 4f)
+                lineTo(9f, 9f)
+            }
+        }.build()
+    }
+
+    val QueueMusic: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "QueueMusic",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(3f, 6f)
+                horizontalLineTo(15f)
+                moveTo(3f, 11f)
+                horizontalLineTo(15f)
+                moveTo(3f, 16f)
+                horizontalLineTo(11f)
+                moveTo(16f, 19f)
+                verticalLineTo(10f)
+                lineTo(21f, 9f)
+                moveTo(16f, 19f)
+                arcTo(2f, 2f, 0f, true, true, 12f, 19f)
+                arcTo(2f, 2f, 0f, true, true, 16f, 19f)
+            }
+        }.build()
+    }
+
+    val Timer: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "Timer",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(10f, 2f)
+                horizontalLineTo(14f)
+                moveTo(12f, 14f)
+                lineTo(15f, 11f)
+                moveTo(12f, 6f)
+                arcTo(8f, 8f, 0f, true, true, 11.99f, 6f)
+            }
+        }.build()
+    }
+
+    val Speed: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "Speed",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(4f, 16f)
+                arcTo(8f, 8f, 0f, false, true, 20f, 16f)
+                moveTo(12f, 16f)
+                lineTo(16f, 10f)
+                moveTo(12f, 16f)
+                arcTo(1.2f, 1.2f, 0f, true, true, 11.99f, 16f)
+            }
+        }.build()
+    }
+
+    val ChevronDown: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "ChevronDown",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2.2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(6f, 9f)
+                lineTo(12f, 15f)
+                lineTo(18f, 9f)
+            }
+        }.build()
+    }
+
     val Key: ImageVector by lazy {
         ImageVector.Builder(
             name = "Key",

@@ -76,11 +76,10 @@ jobs:
             - **`DownloadAll-${{ steps.release_tag.outputs.tag }}-arm64-v8a.apk`** *(Khuyên dùng)*: Nhẹ, tối ưu cho hầu hết điện thoại Android hiện đại (64-bit).
             - **`DownloadAll-${{ steps.release_tag.outputs.tag }}-armeabi-v7a.apk`**: Dành cho điện thoại Android đời cũ (32-bit).
 
-            ### Tính năng mới ở bản ${{ steps.release_tag.outputs.tag }}
-            - **Phát Video, nghe Nhạc & xem Ảnh trực tiếp ngay trong app (0 MB dung lượng tăng thêm):**
-              - **Trình phát Video:** Chạm ẩn/hiện điều khiển, thanh tua mượt, tua nhanh/lùi 10s, chuyển video Trước / Sau.
-              - **Trình phát Nhạc:** Giao diện hiện đại, thanh tua, nút lặp bài, tua +10s, tự chuyển bài tiếp theo trong thư viện.
-              - **Trình xem Ảnh:** Phóng to/thu nhỏ 1x–4x bằng hai ngón tay (double-tap đặt lại), duyệt ảnh Trước / Sau.
-              - Thêm nút **Phát ngay** ngay trên thông báo tải thành công (vẫn có nút mở bằng ứng dụng ngoài & chia sẻ).
-            - Giữ nguyên dung lượng siêu nhẹ **~19 MB**, 6 logo gốc chuẩn vector và bộ chọn từng ảnh TikTok / X / IG / Threads.
+            ### Nâng cấp Trình phát nhạc thực thụ ở bản ${{ steps.release_tag.outputs.tag }}
+            - **Xử lý Audio Focus chuẩn Android (hết hẳn lỗi đè âm thanh):** Mở YouTube, TikTok, game hay có cuộc gọi đến là nhạc tự tạm dừng mượt mà; tự giảm âm lượng khi có thông báo; tự dừng khi ngắt tai nghe/Bluetooth.
+            - **Chạy nền chuẩn + MediaSession (Màn hình khóa & Tai nghe Bluetooth):** Hiển thị đầy đủ điều khiển phát nhạc trên màn hình khóa, thanh thông báo và điều khiển bằng tai nghe Bluetooth.
+            - **Thanh Mini Player nổi trong app:** Thu nhỏ trình phát nhạc để vừa nghe nhạc nền vừa lướt tải link mới ngay trong app.
+            - **Đầy đủ tính năng trình phát nhạc chuyên nghiệp:** Đĩa nhạc xoay mượt kèm ảnh bìa/tên nghệ sĩ nhúng sẵn, **Phát ngẫu nhiên (Shuffle)**, **Lặp lại 3 chế độ (Tắt / Danh sách / 1 bài)**, **Chỉnh tốc độ (0.75x–2.0x)**, **Hẹn giờ tắt nhạc (10–60 phút)** và **Danh sách phát (Queue)** chọn bài nhanh.
+            - Giữ nguyên dung lượng siêu nhẹ **~19 MB**.
           files: release-apks/*.apk
