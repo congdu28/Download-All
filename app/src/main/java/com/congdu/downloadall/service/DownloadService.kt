@@ -161,7 +161,6 @@ class DownloadService : Service() {
                     }
 
                     TikTokDownloader.isTikTokUrl(config.url) -> {
-                        // Layer 1: Direct anti-IP-block TikTok HD no-watermark / MP3 downloader
                         val handledByDirect = runCatching {
                             TikTokDownloader.downloadToStaging(
                                 rawUrl = config.url,
@@ -173,7 +172,6 @@ class DownloadService : Service() {
                             }
                         }.getOrDefault(false)
 
-                        // Layer 2: Fallback to yt-dlp with IPv4 + TikTok mobile API host if direct fails
                         if (!handledByDirect && !isCancelledFlag.get()) {
                             runYtDlpDownload(config, stagingDir, reportProgress)
                         }
@@ -247,17 +245,99 @@ class DownloadService : Service() {
             throw IllegalStateException(err)
         }
 
-        val isYouTube = config.url.lowercase().let { it.contains("youtube.com") || it.contains("youtu.be") }
-
-        // For YouTube HD/2K/4K single videos: download separate MP4 + M4A streams & merge via native Android MediaMuxer!
-        if (config.mediaType == MediaType.VIDEO && isYouTube && !config.downloadPlaylist) {
-            val muxedOk = tryDownloadAndMuxSplitStreams(config, stagingDir, reportProgress)
-            if (muxedOk || isCancelledFlag.get()) return
-            // Clean staging before fallback to single muxed stream
-            stagingDir.listFiles()?.forEach { it.deleteRecursively() }
+        val isYouTube = isYouTubeUrl(config.url)
+        if (isYouTube) {
+            runYouTubeWithMultiClientFallback(config, stagingDir, reportProgress)
+            return
         }
 
-        val request = buildBaseYtDlpRequest(config, stagingDir)
+        // Standard single-pass download for Facebook, Instagram, Threads, X, SoundCloud, etc.
+        executeStandardYtDlp(
+            config = config,
+            stagingDir = stagingDir,
+            youtubeClientOverride = null,
+            clearCache = false,
+            reportProgress = reportProgress
+        )
+    }
+
+    /**
+     * Snaptube-inspired automatic multi-client fallback for YouTube.
+     * NEVER overrides User-Agent on YouTube (fixing the HTTP 403 User-Agent mismatch bug!)
+     * and rotates cleanly across 4 InnerTube player clients if one gets HTTP 403 / SABR restricted.
+     */
+    private fun runYouTubeWithMultiClientFallback(
+        config: DownloadRequestConfig,
+        stagingDir: File,
+        reportProgress: (Float, Long, String) -> Unit
+    ) {
+        // Ordered from fastest & most reliable (no PO-Token) to broadest compatibility fallbacks
+        val clientStrategies = listOf(
+            "tv_simply,android_vr",
+            null, // yt-dlp's own latest default client
+            "ios,mweb",
+            "web_embedded,tv"
+        )
+
+        var lastError: Throwable? = null
+
+        clientStrategies.forEachIndexed { idx, clientSpec ->
+            if (isCancelledFlag.get()) return
+            stagingDir.listFiles()?.forEach { it.deleteRecursively() }
+
+            if (idx > 0) {
+                reportProgress(
+                    -1f,
+                    -1L,
+                    "YouTube đang chặn kênh trước, tự động chuyển kênh dự phòng (${idx + 1}/${clientStrategies.size})..."
+                )
+            }
+
+            try {
+                // For YouTube HD/2K/4K single videos: try split-stream + native Android MediaMuxer first
+                if (config.mediaType == MediaType.VIDEO && !config.downloadPlaylist) {
+                    val muxedOk = tryDownloadAndMuxSplitStreams(
+                        config = config,
+                        stagingDir = stagingDir,
+                        youtubeClientOverride = clientSpec,
+                        clearCache = idx > 0,
+                        reportProgress = reportProgress
+                    )
+                    if (muxedOk || isCancelledFlag.get()) return
+                    stagingDir.listFiles()?.forEach { it.deleteRecursively() }
+                }
+
+                // Single-stream (Audio or fallback muxed Video)
+                executeStandardYtDlp(
+                    config = config,
+                    stagingDir = stagingDir,
+                    youtubeClientOverride = clientSpec,
+                    clearCache = idx > 0,
+                    reportProgress = reportProgress
+                )
+
+                val hasOutput = stagingDir.listFiles()?.any {
+                    it.isFile && it.length() > 1024 && !it.name.endsWith(".part")
+                } == true
+                if (hasOutput) return
+            } catch (t: Throwable) {
+                if (isCancelledFlag.get()) return
+                Log.w(TAG, "YouTube client [$clientSpec] failed: ${t.message}")
+                lastError = t
+            }
+        }
+
+        throw lastError ?: IllegalStateException("Không thể tải từ YouTube sau khi thử tất cả các kênh dự phòng.")
+    }
+
+    private fun executeStandardYtDlp(
+        config: DownloadRequestConfig,
+        stagingDir: File,
+        youtubeClientOverride: String?,
+        clearCache: Boolean,
+        reportProgress: (Float, Long, String) -> Unit
+    ) {
+        val request = buildBaseYtDlpRequest(config, youtubeClientOverride, clearCache)
         request.addOption("-o", File(stagingDir, "%(title).100B [%(id)s].%(ext)s").absolutePath)
 
         when (config.mediaType) {
@@ -285,11 +365,13 @@ class DownloadService : Service() {
     private fun tryDownloadAndMuxSplitStreams(
         config: DownloadRequestConfig,
         stagingDir: File,
+        youtubeClientOverride: String?,
+        clearCache: Boolean,
         reportProgress: (Float, Long, String) -> Unit
     ): Boolean {
         val tempDir = File(stagingDir, "streams").apply { mkdirs() }
         return try {
-            val request = buildBaseYtDlpRequest(config, tempDir)
+            val request = buildBaseYtDlpRequest(config, youtubeClientOverride, clearCache)
             request.addOption("-o", File(tempDir, "%(title).90B [%(id)s].f%(format_id)s.%(ext)s").absolutePath)
             val splitSelector = "${config.videoQuality.splitVideoSpec},bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]"
             request.addOption("-f", splitSelector)
@@ -301,7 +383,7 @@ class DownloadService : Service() {
 
             if (isCancelledFlag.get()) return false
 
-            val downloaded = tempDir.listFiles()?.filter { it.isFile && it.length() > 1024 }.orEmpty()
+            val downloaded = tempDir.listFiles()?.filter { it.isFile && it.length() > 1024 && !it.name.endsWith(".part") }.orEmpty()
             val audioFile = downloaded.firstOrNull { it.extension.lowercase() in setOf("m4a", "aac") }
             val videoFile = downloaded.firstOrNull { it != audioFile && it.extension.lowercase() in setOf("mp4", "webm", "mkv") }
 
@@ -317,26 +399,44 @@ class DownloadService : Service() {
             }
             false
         } catch (t: Throwable) {
-            Log.w(TAG, "Split-stream mux failed, falling back to single stream: ${t.message}")
+            Log.w(TAG, "Split-stream mux failed on client [$youtubeClientOverride]: ${t.message}")
             false
         } finally {
             runCatching { tempDir.deleteRecursively() }
         }
     }
 
-    private fun buildBaseYtDlpRequest(config: DownloadRequestConfig, workDir: File): YoutubeDLRequest {
+    private fun buildBaseYtDlpRequest(
+        config: DownloadRequestConfig,
+        youtubeClientOverride: String?,
+        clearCache: Boolean
+    ): YoutubeDLRequest {
         val request = YoutubeDLRequest(config.url)
         request.addOption("--no-mtime")
         request.addOption("--windows-filenames")
         request.addOption("--force-ipv4")
         request.addOption("--geo-bypass")
-        request.addOption("--user-agent", CHROME_UA)
+        request.addOption("--retries", "3")
+        request.addOption("--fragment-retries", "3")
+
+        if (clearCache) {
+            request.addOption("--rm-cache-dir")
+        }
 
         val lower = config.url.lowercase()
-        if (lower.contains("youtube.com") || lower.contains("youtu.be")) {
-            request.addOption("--extractor-args", "youtube:player_client=android_vr,android,web")
-        } else if (lower.contains("tiktok.com")) {
-            request.addOption("--extractor-args", "tiktok:api_hostname=api22-normal-c-alisg.tiktokv.com")
+        when {
+            isYouTubeUrl(config.url) -> {
+                // CRITICAL: NEVER pass a custom --user-agent on YouTube!
+                // yt-dlp MUST send the exact matching User-Agent for each InnerTube client or googlevideo returns HTTP 403.
+                request.addOption("--http-chunk-size", "10M")
+                if (!youtubeClientOverride.isNullOrBlank()) {
+                    request.addOption("--extractor-args", "youtube:player_client=$youtubeClientOverride")
+                }
+            }
+
+            lower.contains("tiktok.com") -> {
+                request.addOption("--extractor-args", "tiktok:api_hostname=api22-normal-c-alisg.tiktokv.com")
+            }
         }
 
         if (!config.downloadPlaylist) {
@@ -354,9 +454,16 @@ class DownloadService : Service() {
         return request
     }
 
+    private fun isYouTubeUrl(url: String): Boolean {
+        val lower = url.lowercase()
+        return lower.contains("youtube.com") || lower.contains("youtu.be")
+    }
+
     private fun formatFriendlyError(rawMsg: String): String {
         val lower = rawMsg.lowercase()
         return when {
+            lower.contains("http error 403") ->
+                "YouTube từ chối luồng tải (HTTP 403). Hãy vào Cài đặt → Cập nhật lõi yt-dlp (Nightly) hoặc Đăng nhập Cookie YouTube rồi thử lại."
             lower.contains("ip address is blocked") ->
                 "Nền tảng đang chặn IP Wi-Fi hiện tại. Hãy thử chuyển sang 4G/5G hoặc bật Cookie đăng nhập trong mục Cài đặt."
             lower.contains("sign in to confirm") || lower.contains("not a bot") ->
@@ -448,8 +555,6 @@ class DownloadService : Service() {
         private const val PROCESS_ID = "download_all_active_job"
         private const val NOTIF_PROGRESS_ID = 1001
         private const val NOTIF_RESULT_ID = 1002
-        private const val CHROME_UA =
-            "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
 
         const val ACTION_START = "com.congdu.downloadall.action.START"
         const val ACTION_CANCEL = "com.congdu.downloadall.action.CANCEL"

@@ -76,10 +76,8 @@ jobs:
             - **`DownloadAll-${{ steps.release_tag.outputs.tag }}-arm64-v8a.apk`** *(Khuyên dùng)*: Nhẹ, tối ưu cho hầu hết điện thoại Android hiện đại (64-bit).
             - **`DownloadAll-${{ steps.release_tag.outputs.tag }}-armeabi-v7a.apk`**: Dành cho điện thoại Android đời cũ (32-bit).
 
-            ### Nâng cấp Trình phát nhạc thực thụ ở bản ${{ steps.release_tag.outputs.tag }}
-            - **Xử lý Audio Focus chuẩn Android (hết hẳn lỗi đè âm thanh):** Mở YouTube, TikTok, game hay có cuộc gọi đến là nhạc tự tạm dừng mượt mà; tự giảm âm lượng khi có thông báo; tự dừng khi ngắt tai nghe/Bluetooth.
-            - **Chạy nền chuẩn + MediaSession (Màn hình khóa & Tai nghe Bluetooth):** Hiển thị đầy đủ điều khiển phát nhạc trên màn hình khóa, thanh thông báo và điều khiển bằng tai nghe Bluetooth.
-            - **Thanh Mini Player nổi trong app:** Thu nhỏ trình phát nhạc để vừa nghe nhạc nền vừa lướt tải link mới ngay trong app.
-            - **Đầy đủ tính năng trình phát nhạc chuyên nghiệp:** Đĩa nhạc xoay mượt kèm ảnh bìa/tên nghệ sĩ nhúng sẵn, **Phát ngẫu nhiên (Shuffle)**, **Lặp lại 3 chế độ (Tắt / Danh sách / 1 bài)**, **Chỉnh tốc độ (0.75x–2.0x)**, **Hẹn giờ tắt nhạc (10–60 phút)** và **Danh sách phát (Queue)** chọn bài nhanh.
+            ### Bản vá ổn định YouTube ở ${{ steps.release_tag.outputs.tag }} (kèm toàn bộ nâng cấp Trình phát nhạc v1.8.0)
+            - **Sửa triệt để lỗi YouTube `HTTP Error 403: Forbidden`:** Bỏ ghi đè `User-Agent` xung đột với client YouTube, bổ sung cơ chế **tự động xoay vòng 4 kênh client YouTube** (`tv_simply,android_vr` → mặc định `yt-dlp` → `ios,mweb` → `web_embedded,tv`) kèm tự xóa cache (`--rm-cache-dir`), chia nhỏ gói tải `--http-chunk-size 10M` và `--retries 3`.
+            - Bao gồm trọn bộ **Trình phát nhạc thực thụ** từ `v1.8.0`: Audio Focus chống đè âm thanh, MediaSession màn hình khóa & tai nghe Bluetooth, Mini Player nổi, Shuffle, Repeat 3 chế độ, chỉnh tốc độ, Hẹn giờ tắt nhạc và Danh sách phát.
             - Giữ nguyên dung lượng siêu nhẹ **~19 MB**.
           files: release-apks/*.apk
