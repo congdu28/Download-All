@@ -14,27 +14,53 @@ enum class SavedMediaKind {
     IMAGE
 }
 
-enum class VideoQuality(val label: String, val formatSpec: String) {
-    BEST("Tốt nhất", "bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best"),
-    Q4K("4K (2160p)", "bestvideo[height<=2160][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=2160]+bestaudio/best[height<=2160]/best"),
-    Q2K("2K (1440p)", "bestvideo[height<=1440][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=1440]+bestaudio/best[height<=1440]/best"),
-    Q1080("1080p", "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=1080]+bestaudio/best[height<=1080]/best"),
-    Q720("720p", "bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=720]+bestaudio/best[height<=720]/best"),
-    Q480("480p", "bestvideo[height<=480][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=480]+bestaudio/best[height<=480]/best")
+enum class VideoQuality(
+    val label: String,
+    val singleFormatSpec: String,
+    val splitVideoSpec: String
+) {
+    BEST(
+        label = "Tốt nhất",
+        singleFormatSpec = "best[ext=mp4]/best",
+        splitVideoSpec = "bestvideo[ext=mp4][vcodec^=avc1]/bestvideo[ext=mp4]/bestvideo[vcodec^=vp9]"
+    ),
+    Q4K(
+        label = "4K (2160p)",
+        singleFormatSpec = "best[height<=2160][ext=mp4]/best[height<=2160]/best",
+        splitVideoSpec = "bestvideo[height<=2160][ext=mp4]/bestvideo[height<=2160][vcodec^=vp9]/bestvideo[height<=2160]"
+    ),
+    Q2K(
+        label = "2K (1440p)",
+        singleFormatSpec = "best[height<=1440][ext=mp4]/best[height<=1440]/best",
+        splitVideoSpec = "bestvideo[height<=1440][ext=mp4]/bestvideo[height<=1440][vcodec^=vp9]/bestvideo[height<=1440]"
+    ),
+    Q1080(
+        label = "1080p",
+        singleFormatSpec = "best[height<=1080][ext=mp4]/best[height<=1080]/best",
+        splitVideoSpec = "bestvideo[height<=1080][ext=mp4][vcodec^=avc1]/bestvideo[height<=1080][ext=mp4]"
+    ),
+    Q720(
+        label = "720p",
+        singleFormatSpec = "best[height<=720][ext=mp4]/best[height<=720]/best",
+        splitVideoSpec = "bestvideo[height<=720][ext=mp4][vcodec^=avc1]/bestvideo[height<=720][ext=mp4]"
+    ),
+    Q480(
+        label = "480p",
+        singleFormatSpec = "best[height<=480][ext=mp4]/best[height<=480]/best",
+        splitVideoSpec = "bestvideo[height<=480][ext=mp4][vcodec^=avc1]/bestvideo[height<=480][ext=mp4]"
+    )
 }
 
-enum class AudioFormat(val label: String, val ytDlpValue: String) {
-    FLAC("FLAC (Lossless)", "flac"),
-    WAV("WAV (Lossless)", "wav"),
-    MP3("MP3 (320k)", "mp3"),
-    M4A("M4A (Gốc)", "m4a")
+enum class AudioFormat(val label: String, val formatSpec: String) {
+    M4A("M4A (Chất lượng gốc)", "bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]/bestaudio/best"),
+    ORIGINAL("Âm thanh gốc (Cao nhất)", "bestaudio/best")
 }
 
 data class DownloadRequestConfig(
     val url: String,
     val mediaType: MediaType = MediaType.VIDEO,
     val videoQuality: VideoQuality = VideoQuality.BEST,
-    val audioFormat: AudioFormat = AudioFormat.MP3,
+    val audioFormat: AudioFormat = AudioFormat.M4A,
     val downloadPlaylist: Boolean = false,
     val useAria2c: Boolean = true,
     val useCookies: Boolean = true

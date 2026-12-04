@@ -146,7 +146,7 @@ fun MainScreen(
     var wasFromExternalShare by remember { mutableStateOf(false) }
     var mediaType by remember { mutableStateOf(MediaType.VIDEO) }
     var videoQuality by remember { mutableStateOf(VideoQuality.BEST) }
-    var audioFormat by remember { mutableStateOf(AudioFormat.MP3) }
+    var audioFormat by remember { mutableStateOf(AudioFormat.M4A) }
     var downloadPlaylist by remember { mutableStateOf(false) }
     var fastMode by remember { mutableStateOf(true) }
     var useCookies by remember { mutableStateOf(true) }
@@ -779,7 +779,7 @@ private fun DownloadTab(
                             }
                         }
                         Text(
-                            text = "FLAC / WAV xuất âm thanh không nén Lossless. MP3 320k & M4A nhỏ gọn hơn.",
+                            text = "Tải thẳng luồng âm thanh chất lượng gốc (M4A / MP3 TikTok) không nén lại, giúp app siêu nhẹ ~25 MB.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

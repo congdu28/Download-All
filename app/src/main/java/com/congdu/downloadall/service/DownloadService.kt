@@ -14,6 +14,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import com.congdu.downloadall.DownloadAllApp
 import com.congdu.downloadall.MainActivity
+import com.congdu.downloadall.data.AndroidMediaMuxer
 import com.congdu.downloadall.data.AudioFormat
 import com.congdu.downloadall.data.CookieStorage
 import com.congdu.downloadall.data.DownloadRequestConfig
@@ -21,6 +22,7 @@ import com.congdu.downloadall.data.DownloadTaskState
 import com.congdu.downloadall.data.ImageDownloader
 import com.congdu.downloadall.data.MediaExporter
 import com.congdu.downloadall.data.MediaType
+import com.congdu.downloadall.data.TikTokDownloader
 import com.congdu.downloadall.data.VideoQuality
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
@@ -74,7 +76,6 @@ class DownloadService : Service() {
 
             ACTION_START -> {
                 val url = intent.getStringExtra(EXTRA_URL)?.trim().orEmpty()
-                // Always enter foreground immediately on startForegroundService to avoid ANR/crash
                 startForegroundCompat(
                     buildProgressNotification(
                         title = "Đang chuẩn bị tải...",
@@ -97,7 +98,7 @@ class DownloadService : Service() {
                     url = url,
                     mediaType = MediaType.entries.getOrElse(intent.getIntExtra(EXTRA_MEDIA_TYPE, 0)) { MediaType.VIDEO },
                     videoQuality = VideoQuality.entries.getOrElse(intent.getIntExtra(EXTRA_VIDEO_QUALITY, 0)) { VideoQuality.BEST },
-                    audioFormat = AudioFormat.entries.getOrElse(intent.getIntExtra(EXTRA_AUDIO_FORMAT, 0)) { AudioFormat.MP3 },
+                    audioFormat = AudioFormat.entries.getOrElse(intent.getIntExtra(EXTRA_AUDIO_FORMAT, 0)) { AudioFormat.M4A },
                     downloadPlaylist = intent.getBooleanExtra(EXTRA_PLAYLIST, false),
                     useAria2c = intent.getBooleanExtra(EXTRA_ARIA2C, true),
                     useCookies = intent.getBooleanExtra(EXTRA_COOKIES, true)
@@ -123,61 +124,61 @@ class DownloadService : Service() {
         currentJob = serviceScope.launch {
             val baseDir = getExternalFilesDir("staging") ?: File(cacheDir, "staging")
             val stagingDir = File(baseDir, "job_${System.currentTimeMillis()}").apply { mkdirs() }
+            var lastNotifUpdate = 0L
+
+            val reportProgress: (Float, Long, String) -> Unit = { progress, eta, statusLine ->
+                DownloadStateHolder.updateState(
+                    DownloadTaskState.Running(
+                        url = config.url,
+                        progress = progress,
+                        etaSeconds = eta,
+                        statusLine = statusLine
+                    )
+                )
+                val now = System.currentTimeMillis()
+                if (now - lastNotifUpdate >= 450L) {
+                    lastNotifUpdate = now
+                    val pct = if (progress >= 0f) progress.toInt().coerceIn(0, 100) else -1
+                    val title = if (pct >= 0) "Đang tải ($pct%)" else "Đang xử lý..."
+                    updateProgressNotification(title, statusLine, pct)
+                }
+            }
+
             try {
-                var lastNotifUpdate = 0L
-
-                if (config.mediaType == MediaType.IMAGE) {
-                    ImageDownloader.downloadImagesToStaging(
-                        context = applicationContext,
-                        rawUrl = config.url,
-                        stagingDir = stagingDir,
-                        useCookies = config.useCookies,
-                        isCancelled = isCancelledFlag
-                    ) { progress, statusLine ->
-                        DownloadStateHolder.updateState(
-                            DownloadTaskState.Running(
-                                url = config.url,
-                                progress = progress,
-                                etaSeconds = -1L,
-                                statusLine = statusLine
-                            )
-                        )
-                        val now = System.currentTimeMillis()
-                        if (now - lastNotifUpdate >= 400L) {
-                            lastNotifUpdate = now
-                            val pct = if (progress >= 0f) progress.toInt().coerceIn(0, 100) else -1
-                            val title = if (pct >= 0) "Đang tải ảnh ($pct%)" else "Đang phân tích ảnh..."
-                            updateProgressNotification(title, statusLine, pct)
+                when {
+                    config.mediaType == MediaType.IMAGE -> {
+                        ImageDownloader.downloadImagesToStaging(
+                            context = applicationContext,
+                            rawUrl = config.url,
+                            stagingDir = stagingDir,
+                            useCookies = config.useCookies,
+                            isCancelled = isCancelledFlag
+                        ) { progress, statusLine ->
+                            reportProgress(progress, -1L, statusLine)
                         }
                     }
-                } else {
-                    if (!DownloadAllApp.ensureEngineInitializedSync(applicationContext)) {
-                        val err = (DownloadAllApp.engineState.value as? com.congdu.downloadall.EngineState.Error)?.message
-                            ?: "Không thể khởi tạo lõi yt-dlp"
-                        DownloadStateHolder.updateState(DownloadTaskState.Failed(err))
-                        showResultNotification("Tải thất bại", err)
-                        return@launch
+
+                    TikTokDownloader.isTikTokUrl(config.url) -> {
+                        // Layer 1: Direct anti-IP-block TikTok HD no-watermark / MP3 downloader
+                        val handledByDirect = runCatching {
+                            TikTokDownloader.downloadToStaging(
+                                rawUrl = config.url,
+                                mediaType = config.mediaType,
+                                stagingDir = stagingDir,
+                                isCancelled = isCancelledFlag
+                            ) { progress, line ->
+                                reportProgress(progress, -1L, line)
+                            }
+                        }.getOrDefault(false)
+
+                        // Layer 2: Fallback to yt-dlp with IPv4 + TikTok mobile API host if direct fails
+                        if (!handledByDirect && !isCancelledFlag.get()) {
+                            runYtDlpDownload(config, stagingDir, reportProgress)
+                        }
                     }
 
-                    val request = buildYoutubeDLRequest(config, stagingDir)
-
-                    YoutubeDL.getInstance().execute(request, PROCESS_ID) { progress, etaInSeconds, line ->
-                        val cleanLine = line.trim().ifEmpty { "Đang tải..." }
-                        DownloadStateHolder.updateState(
-                            DownloadTaskState.Running(
-                                url = config.url,
-                                progress = progress,
-                                etaSeconds = etaInSeconds,
-                                statusLine = cleanLine
-                            )
-                        )
-                        val now = System.currentTimeMillis()
-                        if (now - lastNotifUpdate >= 500L) {
-                            lastNotifUpdate = now
-                            val pct = if (progress >= 0f) progress.toInt().coerceIn(0, 100) else -1
-                            val title = if (pct >= 0) "Đang tải ($pct%)" else "Đang xử lý..."
-                            updateProgressNotification(title, cleanLine, pct)
-                        }
+                    else -> {
+                        runYtDlpDownload(config, stagingDir, reportProgress)
                     }
                 }
 
@@ -221,10 +222,7 @@ class DownloadService : Service() {
                 } else {
                     Log.e(TAG, "Download error", t)
                     val rawMsg = t.message ?: "Lỗi không xác định khi tải"
-                    val friendlyMsg = rawMsg.lines()
-                        .lastOrNull { it.contains("ERROR:", ignoreCase = true) }
-                        ?.trim()
-                        ?: rawMsg.take(260)
+                    val friendlyMsg = formatFriendlyError(rawMsg)
                     DownloadStateHolder.updateState(DownloadTaskState.Failed(friendlyMsg))
                     showResultNotification("Tải thất bại", friendlyMsg)
                 }
@@ -236,30 +234,111 @@ class DownloadService : Service() {
         }
     }
 
-    private fun buildYoutubeDLRequest(config: DownloadRequestConfig, stagingDir: File): YoutubeDLRequest {
-        val request = YoutubeDLRequest(config.url)
-        request.addOption("-o", File(stagingDir, "%(title).100B [%(id)s].%(ext)s").absolutePath)
-        request.addOption("--no-mtime")
-        request.addOption("--windows-filenames")
-
-        if (!config.downloadPlaylist) {
-            request.addOption("--no-playlist")
+    private fun runYtDlpDownload(
+        config: DownloadRequestConfig,
+        stagingDir: File,
+        reportProgress: (Float, Long, String) -> Unit
+    ) {
+        if (!DownloadAllApp.ensureEngineInitializedSync(applicationContext)) {
+            val err = (DownloadAllApp.engineState.value as? com.congdu.downloadall.EngineState.Error)?.message
+                ?: "Không thể khởi tạo lõi yt-dlp"
+            throw IllegalStateException(err)
         }
+
+        val isYouTube = config.url.lowercase().let { it.contains("youtube.com") || it.contains("youtu.be") }
+
+        // For YouTube HD/2K/4K single videos: download separate MP4 + M4A streams & merge via native Android MediaMuxer!
+        if (config.mediaType == MediaType.VIDEO && isYouTube && !config.downloadPlaylist) {
+            val muxedOk = tryDownloadAndMuxSplitStreams(config, stagingDir, reportProgress)
+            if (muxedOk || isCancelledFlag.get()) return
+            // Clean staging before fallback to single muxed stream
+            stagingDir.listFiles()?.forEach { it.deleteRecursively() }
+        }
+
+        val request = buildBaseYtDlpRequest(config, stagingDir)
+        request.addOption("-o", File(stagingDir, "%(title).100B [%(id)s].%(ext)s").absolutePath)
 
         when (config.mediaType) {
             MediaType.AUDIO -> {
-                request.addOption("-x")
-                request.addOption("--audio-format", config.audioFormat.ytDlpValue)
-                request.addOption("--audio-quality", "0")
-                request.addOption("--add-metadata")
+                request.addOption("-f", config.audioFormat.formatSpec)
             }
 
             MediaType.VIDEO -> {
-                request.addOption("-f", config.videoQuality.formatSpec)
-                request.addOption("--merge-output-format", "mp4")
+                request.addOption("-f", config.videoQuality.singleFormatSpec)
             }
 
             MediaType.IMAGE -> Unit
+        }
+
+        YoutubeDL.getInstance().execute(request, PROCESS_ID) { progress, etaInSeconds, line ->
+            val cleanLine = line.trim().ifEmpty { "Đang tải..." }
+            reportProgress(progress, etaInSeconds, cleanLine)
+        }
+    }
+
+    /**
+     * Downloads video (MP4) + audio (M4A) using yt-dlp's comma `,` selector (no FFmpeg needed!)
+     * and losslessly merges them using Android's built-in MediaMuxer.
+     */
+    private fun tryDownloadAndMuxSplitStreams(
+        config: DownloadRequestConfig,
+        stagingDir: File,
+        reportProgress: (Float, Long, String) -> Unit
+    ): Boolean {
+        val tempDir = File(stagingDir, "streams").apply { mkdirs() }
+        return try {
+            val request = buildBaseYtDlpRequest(config, tempDir)
+            request.addOption("-o", File(tempDir, "%(title).90B [%(id)s].f%(format_id)s.%(ext)s").absolutePath)
+            val splitSelector = "${config.videoQuality.splitVideoSpec},bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]"
+            request.addOption("-f", splitSelector)
+
+            YoutubeDL.getInstance().execute(request, PROCESS_ID) { progress, etaInSeconds, line ->
+                val cleanLine = line.trim().ifEmpty { "Đang tải luồng HD..." }
+                reportProgress(progress, etaInSeconds, cleanLine)
+            }
+
+            if (isCancelledFlag.get()) return false
+
+            val downloaded = tempDir.listFiles()?.filter { it.isFile && it.length() > 1024 }.orEmpty()
+            val audioFile = downloaded.firstOrNull { it.extension.lowercase() in setOf("m4a", "aac") }
+            val videoFile = downloaded.firstOrNull { it != audioFile && it.extension.lowercase() in setOf("mp4", "webm", "mkv") }
+
+            if (videoFile != null && audioFile != null) {
+                reportProgress(98f, 0L, "Đang ghép video + âm thanh (MediaMuxer)...")
+                val baseTitle = videoFile.nameWithoutExtension.replace(Regex("""\.f\d+$"""), "")
+                val mergedOut = File(stagingDir, "$baseTitle.mp4")
+                val ok = AndroidMediaMuxer.muxVideoAndAudio(videoFile, audioFile, mergedOut)
+                if (ok && mergedOut.exists() && mergedOut.length() > 1024) {
+                    tempDir.deleteRecursively()
+                    return true
+                }
+            }
+            false
+        } catch (t: Throwable) {
+            Log.w(TAG, "Split-stream mux failed, falling back to single stream: ${t.message}")
+            false
+        } finally {
+            runCatching { tempDir.deleteRecursively() }
+        }
+    }
+
+    private fun buildBaseYtDlpRequest(config: DownloadRequestConfig, workDir: File): YoutubeDLRequest {
+        val request = YoutubeDLRequest(config.url)
+        request.addOption("--no-mtime")
+        request.addOption("--windows-filenames")
+        request.addOption("--force-ipv4")
+        request.addOption("--geo-bypass")
+        request.addOption("--user-agent", CHROME_UA)
+
+        val lower = config.url.lowercase()
+        if (lower.contains("youtube.com") || lower.contains("youtu.be")) {
+            request.addOption("--extractor-args", "youtube:player_client=android_vr,android,web")
+        } else if (lower.contains("tiktok.com")) {
+            request.addOption("--extractor-args", "tiktok:api_hostname=api22-normal-c-alisg.tiktokv.com")
+        }
+
+        if (!config.downloadPlaylist) {
+            request.addOption("--no-playlist")
         }
 
         if (config.useAria2c) {
@@ -271,6 +350,22 @@ class DownloadService : Service() {
         }
 
         return request
+    }
+
+    private fun formatFriendlyError(rawMsg: String): String {
+        val lower = rawMsg.lowercase()
+        return when {
+            lower.contains("ip address is blocked") ->
+                "Nền tảng đang chặn IP Wi-Fi hiện tại. Hãy thử chuyển sang 4G/5G hoặc bật Cookie đăng nhập trong mục Cài đặt."
+            lower.contains("sign in to confirm") || lower.contains("not a bot") ->
+                "YouTube yêu cầu xác minh tài khoản trên IP này. Hãy vào Cài đặt → Đăng nhập Cookie YouTube hoặc đổi mạng 4G/5G."
+            lower.contains("login required") || lower.contains("cookies") ->
+                "Bài viết này yêu cầu đăng nhập. Hãy vào Cài đặt → Quản lý Cookie để đăng nhập 1 lần rồi thử lại."
+            else -> rawMsg.lines()
+                .lastOrNull { it.contains("ERROR:", ignoreCase = true) }
+                ?.trim()
+                ?: rawMsg.take(260)
+        }
     }
 
     private fun startForegroundCompat(notification: Notification) {
@@ -351,6 +446,8 @@ class DownloadService : Service() {
         private const val PROCESS_ID = "download_all_active_job"
         private const val NOTIF_PROGRESS_ID = 1001
         private const val NOTIF_RESULT_ID = 1002
+        private const val CHROME_UA =
+            "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
 
         const val ACTION_START = "com.congdu.downloadall.action.START"
         const val ACTION_CANCEL = "com.congdu.downloadall.action.CANCEL"

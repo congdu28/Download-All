@@ -5,7 +5,6 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.util.Log
-import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -83,7 +82,6 @@ class DownloadAllApp : Application() {
                 return try {
                     val appCtx = context.applicationContext
                     YoutubeDL.getInstance().init(appCtx)
-                    FFmpeg.getInstance().init(appCtx)
                     val version = runCatching {
                         YoutubeDL.getInstance().version(appCtx) ?: "ready"
                     }.getOrDefault("ready")

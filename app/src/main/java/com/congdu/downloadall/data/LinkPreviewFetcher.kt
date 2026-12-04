@@ -67,14 +67,21 @@ object LinkPreviewFetcher {
             }
         }
 
-        // 3. TikTok oEmbed
+        // 3. TikTok (works reliably even for vt.tiktok.com / vm.tiktok.com short links!)
         if (thumbUrl == null && lower.contains("tiktok.com")) {
-            runCatching {
-                val encoded = URLEncoder.encode(url, "UTF-8")
-                val json = JSONObject(httpGetText(context, "https://www.tiktok.com/oembed?url=$encoded", false))
-                title = json.optString("title").takeIf { it.isNotBlank() }
-                author = json.optString("author_name").takeIf { it.isNotBlank() }
-                thumbUrl = json.optString("thumbnail_url").takeIf { it.startsWith("http") }
+            TikTokDownloader.fetchMeta(url)?.let { meta ->
+                title = meta.title.takeIf { it.isNotBlank() }
+                author = meta.author
+                thumbUrl = meta.coverUrl
+            }
+            if (thumbUrl == null) {
+                runCatching {
+                    val encoded = URLEncoder.encode(url, "UTF-8")
+                    val json = JSONObject(httpGetText(context, "https://www.tiktok.com/oembed?url=$encoded", false))
+                    title = title ?: json.optString("title").takeIf { it.isNotBlank() }
+                    author = author ?: json.optString("author_name").takeIf { it.isNotBlank() }
+                    thumbUrl = json.optString("thumbnail_url").takeIf { it.startsWith("http") }
+                }
             }
         }
 

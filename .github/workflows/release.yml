@@ -76,9 +76,8 @@ jobs:
             - **`DownloadAll-${{ steps.release_tag.outputs.tag }}-arm64-v8a.apk`** *(Khuyên dùng)*: Nhẹ, tối ưu cho hầu hết điện thoại Android hiện đại (64-bit).
             - **`DownloadAll-${{ steps.release_tag.outputs.tag }}-armeabi-v7a.apk`**: Dành cho điện thoại Android đời cũ (32-bit).
 
-            ### Tính năng & cải tiến mới
-            - **Sửa triệt để lỗi `HTTP 403` khi kiểm tra cập nhật app:** Đọc trực tiếp từ redirect trang GitHub Releases, không bị giới hạn 60 lượt/giờ của REST API.
-            - **Chọn nơi lưu file tải về:** Tùy chọn lưu tự động (`Movies / Music / Pictures → DownloadAll`) hoặc tự chọn bất kỳ thư mục nào trên máy trong mục **Cài đặt**.
-            - **Xem trước Link (Thumbnail + Nguồn ứng dụng):** Tự động hiện rõ nguồn link (YouTube, TikTok, Facebook, Instagram, Threads, X...) cùng ảnh thumbnail và tiêu đề ngay khi dán hoặc chia sẻ từ app ngoài.
-            - **Chất lượng siêu cao:** Hỗ trợ tải **Video 4K (2160p) / 2K (1440p)** và **Nhạc Lossless (FLAC / WAV)**.
+            ### Tính năng & tối ưu lớn ở bản ${{ steps.release_tag.outputs.tag }}
+            - **Siêu nhẹ (~25 MB – giảm hơn 50% dung lượng):** Gỡ gói FFmpeg 27 MB và thay bằng bộ ghép video + âm thanh `AndroidMediaMuxer` tích hợp sẵn trong hệ điều hành Android (**0 MB**), vẫn hỗ trợ tải YouTube 1080p / 2K / 4K và âm thanh chất lượng gốc.
+            - **Khắc phục lỗi ban IP TikTok (`Your IP address is blocked`):** Bổ sung bộ tải trực tiếp TikTok HD không logo + MP3 gốc không bị chặn IP, hiển thị ảnh thumbnail cả cho link rút gọn `vt.tiktok.com`.
+            - **Chống ban IP toàn diện:** Ép dùng IPv4 (`--force-ipv4`), giả lập Chrome User-Agent, `--geo-bypass` và `android_vr` client cho YouTube.
           files: release-apks/*.apk
