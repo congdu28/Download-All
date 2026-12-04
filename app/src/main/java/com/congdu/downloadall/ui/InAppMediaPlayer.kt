@@ -7,6 +7,7 @@ import android.graphics.SurfaceTexture
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
 import android.net.Uri
 import android.view.Surface
@@ -26,9 +27,11 @@ import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -188,10 +191,40 @@ private fun VideoPlayerWithPipOverlay(
     var isPipMode by remember { mutableStateOf(false) }
     var pipOffsetX by remember { mutableFloatStateOf(0f) }
     var pipOffsetY by remember { mutableFloatStateOf(0f) }
+    var hasExactMetadataRatio by remember { mutableStateOf(false) }
+    var videoRotation by remember { mutableIntStateOf(0) }
     val isInSystemPip by PipVideoBridge.isInSystemPip.collectAsStateWithLifecycle()
 
-    // Sync active video state with MainActivity so pressing Home enters Android System PiP!
-    LaunchedEffect(isPlaying, videoAspectRatio) {
+    // Detect TRUE display aspect ratio (handling 90/270 degree rotation metadata on vertical TikTok/phone videos!)
+    LaunchedEffect(item.uri) {
+        val meta = withContext(Dispatchers.IO) {
+            val retriever = MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(context, item.uri)
+                val w = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+                val h = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+                val rot = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+                if (w > 0 && h > 0) {
+                    val displayW = if (rot == 90 || rot == 270) h else w
+                    val displayH = if (rot == 90 || rot == 270) w else h
+                    rot to (displayW.toFloat() / displayH.toFloat()).coerceIn(0.45f, 2.35f)
+                } else null
+            } catch (_: Throwable) {
+                null
+            } finally {
+                runCatching { retriever.release() }
+            }
+        }
+        if (meta != null) {
+            videoRotation = meta.first
+            videoAspectRatio = meta.second
+            hasExactMetadataRatio = true
+            PipVideoBridge.updateVideoState(active = true, widthRatio = meta.second)
+        }
+    }
+
+    // Sync active video state & aspect ratio with MainActivity for System PiP
+    LaunchedEffect(videoAspectRatio) {
         PipVideoBridge.updateVideoState(active = true, widthRatio = videoAspectRatio)
     }
 
@@ -229,6 +262,25 @@ private fun VideoPlayerWithPipOverlay(
 
         val mp = MediaPlayer()
         mediaPlayer = mp
+
+        // Register direct synchronous lifecycle hooks so tapping X on System PiP stops audio IMMEDIATELY
+        val stopAndCloseHook: () -> Unit = {
+            runCatching {
+                if (mp.isPlaying) mp.stop()
+            }
+            runCatching { am?.abandonAudioFocusRequest(focusReq) }
+            isPlaying = false
+            onClose()
+        }
+        val pauseHook: () -> Unit = {
+            runCatching {
+                if (mp.isPlaying) mp.pause()
+            }
+            isPlaying = false
+        }
+        PipVideoBridge.onStopAndCloseVideo = stopAndCloseHook
+        PipVideoBridge.onPauseVideo = pauseHook
+
         runCatching {
             mp.setAudioAttributes(
                 AudioAttributes.Builder()
@@ -238,8 +290,11 @@ private fun VideoPlayerWithPipOverlay(
             )
             mp.setDataSource(context, item.uri)
             mp.setOnVideoSizeChangedListener { _, w, h ->
-                if (w > 0 && h > 0) {
-                    videoAspectRatio = (w.toFloat() / h.toFloat()).coerceIn(0.45f, 2.4f)
+                // Do NOT overwrite MediaMetadataRetriever's rotation-aware display aspect ratio!
+                if (!hasExactMetadataRatio && w > 0 && h > 0) {
+                    val displayW = if (videoRotation == 90 || videoRotation == 270) h else w
+                    val displayH = if (videoRotation == 90 || videoRotation == 270) w else h
+                    videoAspectRatio = (displayW.toFloat() / displayH.toFloat()).coerceIn(0.45f, 2.35f)
                 }
             }
             mp.setOnPreparedListener { player ->
@@ -268,6 +323,12 @@ private fun VideoPlayerWithPipOverlay(
         }
 
         onDispose {
+            if (PipVideoBridge.onStopAndCloseVideo === stopAndCloseHook) {
+                PipVideoBridge.onStopAndCloseVideo = null
+            }
+            if (PipVideoBridge.onPauseVideo === pauseHook) {
+                PipVideoBridge.onPauseVideo = null
+            }
             runCatching {
                 if (mp.isPlaying) mp.stop()
                 mp.release()
@@ -368,17 +429,7 @@ private fun VideoPlayerWithPipOverlay(
         )
     }
 
-    if (isInSystemPip) {
-        // Native Android System PiP window (when user exited to Home screen / another app)
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black),
-            contentAlignment = Alignment.Center
-        ) {
-            videoSurface(Modifier.fillMaxSize())
-        }
-    } else if (isPipMode) {
+    if (isPipMode && !isInSystemPip) {
         // Floating Draggable PiP Window — does NOT block interaction with the app behind it!
         Box(modifier = Modifier.fillMaxSize()) {
             val pipWidth = if (videoAspectRatio < 0.85f) 142.dp else 216.dp
@@ -480,22 +531,33 @@ private fun VideoPlayerWithPipOverlay(
             }
         }
     } else {
-        // Full-Screen Cinema Video Mode
-        Box(
+        // Unified Full-Screen & Android System PiP Video Container:
+        // Keeps the EXACT SAME TextureView & MediaPlayer mounted across Full-Screen <-> System PiP
+        // so playback NEVER restarts or flickers, and strictly preserves portrait/landscape aspect ratio!
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black)
                 .clickable(
+                    enabled = !isInSystemPip,
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
                 ) { showControls = !showControls }
         ) {
-            Box(
-                modifier = Modifier
+            val containerRatio = if (maxHeight.value > 0f) maxWidth.value / maxHeight.value else 9f / 16f
+            val fitHeightFirst = containerRatio > videoAspectRatio
+            val videoBoxModifier = if (fitHeightFirst) {
+                Modifier
+                    .align(Alignment.Center)
+                    .fillMaxHeight()
+                    .aspectRatio(ratio = videoAspectRatio, matchHeightConstraintsFirst = true)
+            } else {
+                Modifier
                     .align(Alignment.Center)
                     .fillMaxWidth()
-                    .aspectRatio(videoAspectRatio)
-            ) {
+                    .aspectRatio(ratio = videoAspectRatio, matchHeightConstraintsFirst = false)
+            }
+            Box(modifier = videoBoxModifier) {
                 videoSurface(Modifier.fillMaxSize())
             }
 
@@ -506,23 +568,25 @@ private fun VideoPlayerWithPipOverlay(
                 )
             }
 
-            errorText?.let { err ->
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(err, color = Color.White, textAlign = TextAlign.Center)
-                    TextButton(onClick = onOpenExternal) {
-                        Text("Mở bằng trình phát ngoài", color = BrandCyan, fontWeight = FontWeight.Bold)
+            if (!isInSystemPip) {
+                errorText?.let { err ->
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(err, color = Color.White, textAlign = TextAlign.Center)
+                        TextButton(onClick = onOpenExternal) {
+                            Text("Mở bằng trình phát ngoài", color = BrandCyan, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
 
             AnimatedVisibility(
-                visible = showControls,
+                visible = !isInSystemPip && showControls,
                 enter = fadeIn(),
                 exit = fadeOut(),
                 modifier = Modifier.fillMaxSize()

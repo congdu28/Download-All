@@ -76,9 +76,9 @@ jobs:
             - **`DownloadAll-${{ steps.release_tag.outputs.tag }}-arm64-v8a.apk`** *(Khuyên dùng)*: Nhẹ, tối ưu cho hầu hết điện thoại Android hiện đại (64-bit).
             - **`DownloadAll-${{ steps.release_tag.outputs.tag }}-armeabi-v7a.apk`**: Dành cho điện thoại Android đời cũ (32-bit).
 
-            ### Các tính năng mới nổi bật ở bản ${{ steps.release_tag.outputs.tag }}
-            - **Tìm kiếm trực tiếp tên bài hát / video từ YouTube & TikTok:** Gõ thẳng tên bài hát hoặc video vào ô nhập ở màn hình chính, chọn nguồn **YouTube** hoặc **TikTok**, xem danh sách kết quả kèm thumbnail & thời lượng rồi chạm chọn để tải Video / Nhạc / Ảnh ngay!
-            - **System Picture-in-Picture (PiP hệ thống) khi thoát ra màn hình chính:** Khi đang phát video mà bấm Home hoặc chuyển sang app khác, Android tự thu video thành cửa sổ PiP hệ thống nổi trên toàn điện thoại.
-            - **Đồng bộ giao diện Sáng cho Trình phát Nhạc & Mini Player:** Nền kính mờ sáng pastel dịu mắt khi chọn chế độ Sáng.
-            - **Hiển thị đầy đủ Thời lượng + Dung lượng + Ngày tải (`dd/MM`)** kèm tag chất lượng (`1080p`, `160k`, `128k`...) trong danh sách Đã tải.
+            ### Bản vá quan trọng ở ${{ steps.release_tag.outputs.tag }}
+            - **Sửa lỗi System PiP chạy lại từ đầu:** Giữ cố định vị trí `InAppMediaPlayerOverlay` trong cây Compose nên khi thu nhỏ hoặc mở rộng từ PiP, video phát liền mạch đúng giây hiện tại.
+            - **Sửa lỗi bấm `×` tắt System PiP nhưng tiếng vẫn phát:** Lắng nghe `MainActivity.onStop()` khi không còn ở chế độ PiP để lập tức dừng và đóng trình phát Video.
+            - **Sửa lỗi video dọc bị bẻ ngang trong PiP:** Đọc đúng cờ xoay `VIDEO_ROTATION` (`90°/270°`) và ép giữ nguyên tỷ lệ khung hình `.aspectRatio(...)` cả ở Toàn màn hình lẫn cửa sổ PiP (video dọc hiện khung dọc, video ngang hiện khung ngang).
+            - **Sửa triệt để lỗi tìm kiếm TikTok:** Chuyển sang bộ tìm kiếm TikTok ổn định không bị chặn 403, trả đủ thumbnail, tiêu đề, tác giả và thời lượng.
           files: release-apks/*.apk

@@ -165,69 +165,110 @@ object MediaSearchEngine {
     }
 
     private fun searchTikTok(query: String): List<MediaSearchResult> {
-        val encoded = URLEncoder.encode(query, "UTF-8")
-        val url = "https://www.tikwm.com/api/feed/search?keywords=$encoded&count=12&cursor=0"
+        val encoded = URLEncoder.encode("site:tiktok.com $query", "UTF-8")
+        val url = "https://www.bing.com/videos/search?q=$encoded"
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             instanceFollowRedirects = true
             connectTimeout = 10_000
             readTimeout = 12_000
-            setRequestProperty("User-Agent", MOBILE_UA)
-            setRequestProperty("Accept", "application/json")
+            setRequestProperty("User-Agent", DESKTOP_UA)
+            setRequestProperty("Accept-Language", "vi-VN,vi;q=0.9,en;q=0.8")
         }
-        val body = conn.inputStream.bufferedReader().use { it.readText() }
+        val html = conn.inputStream.bufferedReader().use { it.readText() }
         conn.disconnect()
 
-        val root = JSONObject(body)
-        if (root.optInt("code", -1) != 0) return emptyList()
-        val videos = root.optJSONObject("data")?.optJSONArray("videos") ?: return emptyList()
-
         val results = mutableListOf<MediaSearchResult>()
-        for (i in 0 until videos.length()) {
-            val item = videos.optJSONObject(i) ?: continue
-            val videoId = item.optString("video_id").ifBlank { item.optString("id") }
-            if (videoId.isBlank()) continue
+        val seenIds = HashSet<String>()
 
-            val title = item.optString("title").trim().ifBlank { "TikTok #$videoId" }
-            val authorObj = item.optJSONObject("author")
-            val uniqueId = authorObj?.optString("unique_id").orEmpty()
-            val nickname = authorObj?.optString("nickname")?.takeIf { it.isNotBlank() }
-                ?: uniqueId.takeIf { it.isNotBlank() }?.let { "@$it" }
-                ?: "TikTok"
-            val durSec = item.optInt("duration", 0)
-            val durationText = if (durSec > 0) "%02d:%02d".format(durSec / 60, durSec % 60) else ""
-            val cover = normalizeTikwm(item.optString("cover").ifBlank { item.optString("origin_cover") })
-            val imagesArr = item.optJSONArray("images")
-            val isPhoto = imagesArr != null && imagesArr.length() > 0
-            val canonicalUrl = if (uniqueId.isNotBlank()) {
-                if (isPhoto) "https://www.tiktok.com/@$uniqueId/photo/$videoId"
-                else "https://www.tiktok.com/@$uniqueId/video/$videoId"
-            } else {
-                "https://www.tiktok.com/t/$videoId"
-            }
+        // Each Bing Video card has mmeta="{...murl, turl...}" followed by aria-label="Title · Thời lượng: ... · tải lên bởi user"
+        val cardRegex = Regex(
+            """mmeta="([^"]+)"[^>]*>\s*<a[^>]*aria-label="([^"]*)"""",
+            RegexOption.IGNORE_CASE
+        )
+        val urlIdRegex = Regex("""tiktok\.com/@([^/?#\s]+)/(video|photo)/(\d+)""", RegexOption.IGNORE_CASE)
 
+        for (match in cardRegex.findAll(html)) {
+            if (results.size >= 12) break
+            val mmetaRaw = decodeHtml(match.groupValues[1])
+            val ariaLabel = decodeHtml(match.groupValues[2])
+
+            val json = runCatching { JSONObject(mmetaRaw) }.getOrNull() ?: continue
+            val murl = json.optString("murl").ifBlank { json.optString("pgurl") }
+            val idMatch = urlIdRegex.find(murl) ?: continue
+
+            val userHandle = idMatch.groupValues[1]
+            val kindSegment = idMatch.groupValues[2].lowercase()
+            val videoId = idMatch.groupValues[3]
+            if (!seenIds.add(videoId)) continue
+
+            val turl = json.optString("turl").takeIf { it.startsWith("http") }
+            val parts = ariaLabel.split("·").map { it.trim() }.filter { it.isNotEmpty() }
+            val title = parts.firstOrNull()
+                ?.replace(Regex("""\s*từ\s+TikTok$""", RegexOption.IGNORE_CASE), "")
+                ?.trim()
+                ?.ifBlank { "TikTok @$userHandle" }
+                ?: "TikTok @$userHandle"
+
+            val durationPart = parts.firstOrNull {
+                it.contains("Thời lượng", ignoreCase = true) ||
+                    it.contains("Duration", ignoreCase = true) ||
+                    Regex("""\d+:\d+""").containsMatchIn(it)
+            }?.replace(Regex("""^(?:Thời lượng|Duration)\s*:\s*""", RegexOption.IGNORE_CASE), "")?.trim().orEmpty()
+
+            val isPhoto = kindSegment == "photo"
             results.add(
                 MediaSearchResult(
                     id = videoId,
                     title = title,
-                    author = nickname,
-                    durationText = if (isPhoto) "${imagesArr!!.length()} ảnh" else durationText,
-                    thumbnailUrl = cover,
-                    videoUrl = canonicalUrl,
+                    author = "@$userHandle",
+                    durationText = if (isPhoto) "Ảnh" else durationPart,
+                    thumbnailUrl = turl,
+                    videoUrl = murl,
                     source = SearchSource.TIKTOK,
                     isPhotoPost = isPhoto
                 )
             )
         }
+
+        // Resilient fallback if Bing alters aria-label markup: parse mmeta JSON directly
+        if (results.isEmpty()) {
+            val mmetaOnlyRegex = Regex("""mmeta="([^"]+)"""", RegexOption.IGNORE_CASE)
+            for (match in mmetaOnlyRegex.findAll(html)) {
+                if (results.size >= 12) break
+                val json = runCatching { JSONObject(decodeHtml(match.groupValues[1])) }.getOrNull() ?: continue
+                val murl = json.optString("murl").ifBlank { json.optString("pgurl") }
+                val idMatch = urlIdRegex.find(murl) ?: continue
+                val userHandle = idMatch.groupValues[1]
+                val kindSegment = idMatch.groupValues[2].lowercase()
+                val videoId = idMatch.groupValues[3]
+                if (!seenIds.add(videoId)) continue
+                val turl = json.optString("turl").takeIf { it.startsWith("http") }
+                val isPhoto = kindSegment == "photo"
+                results.add(
+                    MediaSearchResult(
+                        id = videoId,
+                        title = json.optString("title").ifBlank { "TikTok @$userHandle" },
+                        author = "@$userHandle",
+                        durationText = if (isPhoto) "Ảnh" else "",
+                        thumbnailUrl = turl,
+                        videoUrl = murl,
+                        source = SearchSource.TIKTOK,
+                        isPhotoPost = isPhoto
+                    )
+                )
+            }
+        }
+
         return results
     }
 
-    private fun normalizeTikwm(raw: String?): String? {
-        val t = raw?.trim().orEmpty()
-        if (t.isBlank()) return null
-        return when {
-            t.startsWith("http://") || t.startsWith("https://") -> t
-            t.startsWith("/") -> "https://www.tikwm.com$t"
-            else -> null
-        }
+    private fun decodeHtml(s: String): String {
+        return s
+            .replace("&quot;", "\"")
+            .replace("&amp;", "&")
+            .replace("&#39;", "'")
+            .replace("&#x27;", "'")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
     }
 }

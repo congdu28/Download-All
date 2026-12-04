@@ -19,6 +19,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.congdu.downloadall.data.AppPreferences
 import com.congdu.downloadall.data.AppThemeMode
@@ -99,10 +100,23 @@ class MainActivity : ComponentActivity() {
     ) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         PipVideoBridge.setSystemPipActive(isInPictureInPictureMode)
+        if (!isInPictureInPictureMode && !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            PipVideoBridge.notifyPipDismissed()
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        PipVideoBridge.notifyActivityResumed()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        PipVideoBridge.notifyActivityStopped()
     }
 
     private fun updateSystemPipParams(active: Boolean, ratio: Rational) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
         ) {
             runCatching {

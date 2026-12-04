@@ -454,21 +454,11 @@ fun MainScreen(
         )
     }
 
-    // In Android System PiP mode, render ONLY the clean edge-to-edge Video player
-    if (isInSystemPip && activePlayerSession != null) {
-        val (playlist, startIdx) = activePlayerSession!!
-        InAppMediaPlayerOverlay(
-            playlist = playlist,
-            initialIndex = startIdx,
-            onShare = shareMediaItem,
-            onOpenExternal = openExternalApp,
-            onDismiss = { activePlayerSession = null }
-        )
-        return
-    }
-
     Box(modifier = Modifier.fillMaxSize()) {
-        Scaffold(
+        // Keep Scaffold hidden while in System PiP WITHOUT moving InAppMediaPlayerOverlay's Compose tree slot
+        // (so MediaPlayer NEVER restarts when entering/exiting System PiP!)
+        if (!isInSystemPip) {
+            Scaffold(
             topBar = {
                 TopAppBar(
                     title = {
@@ -754,9 +744,10 @@ fun MainScreen(
                 }
             }
         }
+        }
 
         // Full-screen Real Music Player (backed by MusicPlaybackService + AudioFocus + MediaSession)
-        if (showFullMusicPlayer && musicState.hasActiveTrack) {
+        if (!isInSystemPip && showFullMusicPlayer && musicState.hasActiveTrack) {
             FullMusicPlayerOverlay(
                 state = musicState,
                 onMinimize = { showFullMusicPlayer = false },
@@ -765,7 +756,7 @@ fun MainScreen(
             )
         }
 
-        // Full-screen in-Activity Media Player (Video / Zoomable Photo)
+        // Full-screen in-Activity Media Player (Video / Zoomable Photo) — always in the SAME tree position!
         activePlayerSession?.let { (playlist, startIdx) ->
             InAppMediaPlayerOverlay(
                 playlist = playlist,
@@ -777,21 +768,23 @@ fun MainScreen(
         }
 
         // Full-screen in-Activity WebView overlay for Cookie Login
-        activeCookiePlatform?.let { platform ->
-            CookieLoginOverlay(
-                platform = platform,
-                onSaveCookies = { currentUrl ->
-                    val count = CookieStorage.saveCookiesFromWebView(context, platform, currentUrl)
-                    savedCookieDomains = CookieStorage.getSavedDomains(context)
-                    activeCookiePlatform = null
-                    Toast.makeText(
-                        context,
-                        if (count > 0) "Đã lưu $count cookie cho ${platform.name}" else "Chưa tìm thấy cookie, hãy đăng nhập xong rồi bấm Lưu",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                },
-                onDismiss = { activeCookiePlatform = null }
-            )
+        if (!isInSystemPip) {
+            activeCookiePlatform?.let { platform ->
+                CookieLoginOverlay(
+                    platform = platform,
+                    onSaveCookies = { currentUrl ->
+                        val count = CookieStorage.saveCookiesFromWebView(context, platform, currentUrl)
+                        savedCookieDomains = CookieStorage.getSavedDomains(context)
+                        activeCookiePlatform = null
+                        Toast.makeText(
+                            context,
+                            if (count > 0) "Đã lưu $count cookie cho ${platform.name}" else "Chưa tìm thấy cookie, hãy đăng nhập xong rồi bấm Lưu",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    },
+                    onDismiss = { activeCookiePlatform = null }
+                )
+            }
         }
     }
 }
