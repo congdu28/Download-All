@@ -27,6 +27,7 @@ class DownloadAllApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        com.congdu.downloadall.data.AppPreferences.init(this)
         createNotificationChannels()
         initEngineAsync(applicationContext)
     }

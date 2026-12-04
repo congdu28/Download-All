@@ -52,13 +52,13 @@ enum class VideoQuality(
 }
 
 enum class AudioFormat(val label: String, val formatSpec: String) {
-    M4A(
-        label = "M4A (Chất lượng gốc)",
-        formatSpec = "bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]/bestaudio[vcodec=none]/bestaudio/best"
-    ),
     ORIGINAL(
-        label = "Âm thanh gốc (Cao nhất)",
-        formatSpec = "bestaudio[ext=m4a]/bestaudio[vcodec=none]/bestaudio/best"
+        label = "Cao nhất (Opus ~160k / 256k)",
+        formatSpec = "bestaudio[abr>=140][vcodec=none]/bestaudio[ext=webm][vcodec=none]/bestaudio[vcodec=none]/bestaudio/best"
+    ),
+    M4A(
+        label = "M4A (128k • Tương thích mọi máy)",
+        formatSpec = "bestaudio[ext=m4a][vcodec=none]/bestaudio[acodec^=mp4a][vcodec=none]/bestaudio[vcodec=none]/bestaudio/best"
     )
 }
 
@@ -66,7 +66,7 @@ data class DownloadRequestConfig(
     val url: String,
     val mediaType: MediaType = MediaType.VIDEO,
     val videoQuality: VideoQuality = VideoQuality.BEST,
-    val audioFormat: AudioFormat = AudioFormat.M4A,
+    val audioFormat: AudioFormat = AudioFormat.ORIGINAL,
     val downloadPlaylist: Boolean = false,
     val useAria2c: Boolean = true,
     val useCookies: Boolean = true,

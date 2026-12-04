@@ -74,14 +74,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.congdu.downloadall.BuildConfig
 import com.congdu.downloadall.DownloadAllApp
 import com.congdu.downloadall.EngineState
+import com.congdu.downloadall.data.AppPreferences
 import com.congdu.downloadall.data.AppReleaseInfo
+import com.congdu.downloadall.data.AppThemeMode
 import com.congdu.downloadall.data.CookiePlatform
 import com.congdu.downloadall.data.CookieStorage
 import com.congdu.downloadall.data.DownloadedMediaItem
 import com.congdu.downloadall.data.LibraryThumbnailCache
+import com.congdu.downloadall.data.MediaTechInfo
 import com.congdu.downloadall.data.SavedMediaKind
 import com.congdu.downloadall.data.StorageMode
 import com.congdu.downloadall.data.StorageSettings
@@ -357,18 +361,20 @@ private fun LibraryMediaCard(
     val thumb by produceState<Bitmap?>(initialValue = null, key1 = item.uri) {
         value = LibraryThumbnailCache.loadThumbnail(context, item)
     }
-    val resolvedDurationMs by produceState(initialValue = item.durationMs, key1 = item.uri) {
-        if (item.kind != SavedMediaKind.IMAGE && item.durationMs <= 0L) {
-            value = LibraryThumbnailCache.resolveDurationMs(context, item)
-        }
+    val techInfo by produceState(
+        initialValue = MediaTechInfo(durationMs = item.durationMs, qualityTag = null),
+        key1 = item.uri
+    ) {
+        value = LibraryThumbnailCache.resolveTechInfo(context, item)
     }
 
     val cleanTitle = remember(item.displayName) {
         LibraryThumbnailCache.cleanTrackTitle(item.displayName)
     }
-    val durationText = remember(resolvedDurationMs) {
-        LibraryThumbnailCache.formatDuration(resolvedDurationMs)
+    val durationText = remember(techInfo.durationMs) {
+        LibraryThumbnailCache.formatDuration(techInfo.durationMs)
     }
+    val qualityTag = techInfo.qualityTag
     val (kindLabel, iconVec, accentColor, badgeColors) = when (item.kind) {
         SavedMediaKind.VIDEO -> Quad("Video", AppVectorIcons.Video, BrandCyan, listOf(BrandCyan, BrandBlue))
         SavedMediaKind.AUDIO -> Quad("Nhạc", AppVectorIcons.Music, BrandPink, listOf(BrandViolet, BrandPink))
@@ -462,6 +468,20 @@ private fun LibraryMediaCard(
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
+                    if (!qualityTag.isNullOrBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest
+                        ) {
+                            Text(
+                                text = qualityTag,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
                     val metaInfo = if (item.kind == SavedMediaKind.IMAGE) {
                         "$sizeLabel • $dateLabel"
                     } else if (durationText.isNotEmpty()) {
@@ -552,6 +572,7 @@ fun RedesignedSettingsTab(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val themeMode by AppPreferences.themeMode.collectAsStateWithLifecycle()
 
     // Accordion expanded states — cleanly collapsed by default (auto-expand App Update if a new release is available!)
     var expandedSection by remember(availableRelease != null) {
@@ -572,8 +593,44 @@ fun RedesignedSettingsTab(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // GROUP 1: LƯU TRỮ & TÀI KHOẢN
-        SettingsGroupContainer(sectionTitle = "LƯU TRỮ & TÀI KHOẢN") {
+        // GROUP 1: GIAO DIỆN, LƯU TRỮ & TÀI KHOẢN
+        SettingsGroupContainer(sectionTitle = "GIAO DIỆN, LƯU TRỮ & TÀI KHOẢN") {
+            ExpandableSettingRow(
+                icon = AppVectorIcons.SunMoon,
+                iconTint = BrandAmber,
+                title = "Giao diện hiển thị",
+                subtitle = "Chế độ: ${themeMode.label}",
+                expanded = expandedSection == "theme",
+                onToggle = { toggleSection("theme") }
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Chọn giao diện Sáng, Tối hoặc tự động đồng bộ theo cài đặt điện thoại:",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        AppThemeMode.entries.forEach { mode ->
+                            SettingsChoicePill(
+                                label = mode.label,
+                                selected = themeMode == mode,
+                                accent = BrandAmber,
+                                onClick = { AppPreferences.setThemeMode(context, mode) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 14.dp),
+                color = MaterialTheme.colorScheme.outlineVariant
+            )
+
             val storageSummary = if (storageSettings.mode == StorageMode.CUSTOM && !storageSettings.customDisplayPath.isNullOrBlank()) {
                 storageSettings.customDisplayPath
             } else {

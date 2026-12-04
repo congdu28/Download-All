@@ -17,6 +17,8 @@ import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
+import android.media.audiofx.BassBoost
+import android.media.audiofx.LoudnessEnhancer
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.Build
@@ -62,6 +64,7 @@ data class MusicPlayerState(
     val shuffleEnabled: Boolean = false,
     val repeatMode: RepeatMode = RepeatMode.OFF,
     val playbackSpeed: Float = 1.0f,
+    val hiFiBoostEnabled: Boolean = false,
     val sleepTimerRemainingSec: Long = 0L,
     val errorMessage: String? = null
 ) {
@@ -136,6 +139,8 @@ object MusicPlayerController {
 
     fun toggleShuffle(context: Context) = sendAction(context, MusicPlaybackService.ACTION_TOGGLE_SHUFFLE)
 
+    fun toggleHiFiBoost(context: Context) = sendAction(context, MusicPlaybackService.ACTION_TOGGLE_HIFI)
+
     fun cycleRepeatMode(context: Context) = sendAction(context, MusicPlaybackService.ACTION_CYCLE_REPEAT)
 
     fun setPlaybackSpeed(context: Context, speed: Float) {
@@ -172,6 +177,8 @@ class MusicPlaybackService : Service() {
     private lateinit var mediaSession: MediaSession
     private var audioFocusRequest: AudioFocusRequest? = null
     private var mediaPlayer: MediaPlayer? = null
+    private var bassBoost: BassBoost? = null
+    private var loudnessEnhancer: LoudnessEnhancer? = null
     private var progressJob: Job? = null
     private var sleepTimerJob: Job? = null
     private var metadataJob: Job? = null
@@ -301,6 +308,12 @@ class MusicPlaybackService : Service() {
                 MusicPlayerController.updateState { it.copy(shuffleEnabled = !it.shuffleEnabled) }
             }
 
+            ACTION_TOGGLE_HIFI -> {
+                val next = !MusicPlayerController.state.value.hiFiBoostEnabled
+                MusicPlayerController.updateState { it.copy(hiFiBoostEnabled = next) }
+                applyHiFiAudioEffects(next)
+            }
+
             ACTION_CYCLE_REPEAT -> {
                 MusicPlayerController.updateState {
                     val nextMode = when (it.repeatMode) {
@@ -398,6 +411,7 @@ class MusicPlaybackService : Service() {
                     )
                 }
                 applyPlaybackSpeed(MusicPlayerController.state.value.playbackSpeed)
+                applyHiFiAudioEffects(MusicPlayerController.state.value.hiFiBoostEnabled)
                 player.start()
                 startProgressLoop()
                 updateMediaSessionMetadata()
@@ -792,8 +806,38 @@ class MusicPlaybackService : Service() {
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
     }
 
+    private fun applyHiFiAudioEffects(enabled: Boolean) {
+        releaseAudioEffects()
+        if (!enabled) return
+        val sessionId = runCatching { mediaPlayer?.audioSessionId ?: 0 }.getOrDefault(0)
+        if (sessionId <= 0) return
+
+        runCatching {
+            bassBoost = BassBoost(0, sessionId).apply {
+                if (strengthSupported) {
+                    setStrength(450.toShort())
+                }
+                this.enabled = true
+            }
+        }
+        runCatching {
+            loudnessEnhancer = LoudnessEnhancer(sessionId).apply {
+                setTargetGain(400) // +4dB subtle clarity & loudness lift for low-bitrate tracks
+                this.enabled = true
+            }
+        }
+    }
+
+    private fun releaseAudioEffects() {
+        runCatching { bassBoost?.release() }
+        runCatching { loudnessEnhancer?.release() }
+        bassBoost = null
+        loudnessEnhancer = null
+    }
+
     private fun releaseMediaPlayer() {
         stopProgressLoop()
+        releaseAudioEffects()
         runCatching {
             mediaPlayer?.let { mp ->
                 if (mp.isPlaying) mp.stop()
@@ -839,6 +883,7 @@ class MusicPlaybackService : Service() {
         const val ACTION_PLAY_INDEX = "com.congdu.downloadall.music.PLAY_INDEX"
         const val ACTION_SEEK_TO = "com.congdu.downloadall.music.SEEK_TO"
         const val ACTION_TOGGLE_SHUFFLE = "com.congdu.downloadall.music.SHUFFLE"
+        const val ACTION_TOGGLE_HIFI = "com.congdu.downloadall.music.HIFI"
         const val ACTION_CYCLE_REPEAT = "com.congdu.downloadall.music.REPEAT"
         const val ACTION_SET_SPEED = "com.congdu.downloadall.music.SPEED"
         const val ACTION_SET_SLEEP_TIMER = "com.congdu.downloadall.music.TIMER"

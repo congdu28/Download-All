@@ -3,10 +3,19 @@ package com.congdu.downloadall.data
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 enum class StorageMode {
     AUTO,
     CUSTOM
+}
+
+enum class AppThemeMode(val label: String) {
+    SYSTEM("Theo hệ thống"),
+    LIGHT("Sáng"),
+    DARK("Tối")
 }
 
 data class StorageSettings(
@@ -20,6 +29,29 @@ object AppPreferences {
     private const val KEY_STORAGE_MODE = "storage_mode"
     private const val KEY_CUSTOM_URI = "custom_tree_uri"
     private const val KEY_CUSTOM_LABEL = "custom_display_path"
+    private const val KEY_THEME_MODE = "theme_mode"
+
+    private val _themeMode = MutableStateFlow(AppThemeMode.SYSTEM)
+    val themeMode: StateFlow<AppThemeMode> = _themeMode.asStateFlow()
+
+    fun init(context: Context) {
+        _themeMode.value = loadThemeMode(context)
+    }
+
+    fun loadThemeMode(context: Context): AppThemeMode {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val saved = prefs.getString(KEY_THEME_MODE, AppThemeMode.SYSTEM.name)
+        return runCatching { AppThemeMode.valueOf(saved ?: AppThemeMode.SYSTEM.name) }
+            .getOrDefault(AppThemeMode.SYSTEM)
+    }
+
+    fun setThemeMode(context: Context, mode: AppThemeMode) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_THEME_MODE, mode.name)
+            .apply()
+        _themeMode.value = mode
+    }
 
     fun getStorageSettings(context: Context): StorageSettings {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

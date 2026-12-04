@@ -588,8 +588,22 @@ fun FullMusicPlayerOverlay(
                     }
                 }
 
-                if (state.playbackSpeed != 1.0f || state.sleepTimerRemainingSec > 0L) {
+                if (state.playbackSpeed != 1.0f || state.sleepTimerRemainingSec > 0L || state.hiFiBoostEnabled) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (state.hiFiBoostEnabled) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = BrandViolet.copy(alpha = 0.28f)
+                            ) {
+                                Text(
+                                    text = "Hi-Fi Boost",
+                                    color = BrandPink,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
                         if (state.playbackSpeed != 1.0f) {
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
@@ -752,9 +766,12 @@ fun FullMusicPlayerOverlay(
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        TextButton(onClick = { MusicPlayerController.seekBy(context, -10_000) }) {
-                            Text("-10s", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                        }
+                        PlayerToolPill(
+                            icon = AppVectorIcons.Equalizer,
+                            label = if (state.hiFiBoostEnabled) "Hi-Fi ON" else "Hi-Fi",
+                            active = state.hiFiBoostEnabled,
+                            onClick = { MusicPlayerController.toggleHiFiBoost(context) }
+                        )
 
                         PlayerToolPill(
                             icon = AppVectorIcons.Speed,
@@ -776,10 +793,6 @@ fun FullMusicPlayerOverlay(
                             active = false,
                             onClick = { showQueueDialog = true }
                         )
-
-                        TextButton(onClick = { MusicPlayerController.seekBy(context, 10_000) }) {
-                            Text("+10s", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                        }
                     }
                 }
             }

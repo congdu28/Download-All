@@ -156,7 +156,7 @@ fun MainScreen(
     var wasFromExternalShare by remember { mutableStateOf(false) }
     var mediaType by remember { mutableStateOf(MediaType.VIDEO) }
     var videoQuality by remember { mutableStateOf(VideoQuality.BEST) }
-    var audioFormat by remember { mutableStateOf(AudioFormat.M4A) }
+    var audioFormat by remember { mutableStateOf(AudioFormat.ORIGINAL) }
     var downloadPlaylist by remember { mutableStateOf(false) }
     var fastMode by remember { mutableStateOf(true) }
     var useCookies by remember { mutableStateOf(true) }
@@ -1088,8 +1088,8 @@ private fun DownloadTab(
                                 AudioFormat.entries.forEach { format ->
                                     val selected = audioFormat == format
                                     val desc = when (format) {
-                                        AudioFormat.M4A -> "Tương thích mọi máy • Riêng TikTok xuất thẳng MP3 gốc"
-                                        AudioFormat.ORIGINAL -> "Giữ nguyên luồng âm thanh bitrate cao nhất (Opus / M4A)"
+                                        AudioFormat.ORIGINAL -> "Ưu tiên luồng Opus ~160k gốc (256k với YouTube Premium) • Sắc nét nhất"
+                                        AudioFormat.M4A -> "M4A 128k tương thích 100% mọi thiết bị • TikTok xuất thẳng MP3 gốc"
                                     }
                                     Surface(
                                         modifier = Modifier

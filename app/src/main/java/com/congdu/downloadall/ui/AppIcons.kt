@@ -900,6 +900,68 @@ object AppVectorIcons {
         }.build()
     }
 
+    val SunMoon: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "SunMoon",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(12f, 16f)
+                arcTo(4f, 4f, 0f, true, true, 12f, 8f)
+                arcTo(4f, 4f, 0f, true, true, 12f, 16f)
+                moveTo(12f, 2f)
+                verticalLineTo(4f)
+                moveTo(12f, 20f)
+                verticalLineTo(22f)
+                moveTo(4.93f, 4.93f)
+                lineTo(6.34f, 6.34f)
+                moveTo(17.66f, 17.66f)
+                lineTo(19.07f, 19.07f)
+                moveTo(2f, 12f)
+                horizontalLineTo(4f)
+                moveTo(20f, 12f)
+                horizontalLineTo(22f)
+                moveTo(6.34f, 17.66f)
+                lineTo(4.93f, 19.07f)
+                moveTo(19.07f, 4.93f)
+                lineTo(17.66f, 6.34f)
+            }
+        }.build()
+    }
+
+    val Equalizer: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "Equalizer",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2.2f,
+                strokeLineCap = StrokeCap.Round
+            ) {
+                moveTo(5f, 19f)
+                verticalLineTo(11f)
+                moveTo(10f, 19f)
+                verticalLineTo(5f)
+                moveTo(15f, 19f)
+                verticalLineTo(9f)
+                moveTo(20f, 19f)
+                verticalLineTo(13f)
+            }
+        }.build()
+    }
+
     val Key: ImageVector by lazy {
         ImageVector.Builder(
             name = "Key",

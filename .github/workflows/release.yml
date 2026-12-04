@@ -76,8 +76,9 @@ jobs:
             - **`DownloadAll-${{ steps.release_tag.outputs.tag }}-arm64-v8a.apk`** *(Khuyên dùng)*: Nhẹ, tối ưu cho hầu hết điện thoại Android hiện đại (64-bit).
             - **`DownloadAll-${{ steps.release_tag.outputs.tag }}-armeabi-v7a.apk`**: Dành cho điện thoại Android đời cũ (32-bit).
 
-            ### Tinh chỉnh giao diện sắc nét ở bản ${{ steps.release_tag.outputs.tag }}
-            - **Tab Đã tải hiển thị Thời lượng & Nhãn rõ ràng:** Hiển thị thời lượng thực (`MM:SS`) thay cho giờ tải kèm nhãn màu phân biệt ngay lập tức **`Video`** / **`Nhạc`** / **`Ảnh`**.
-            - **Header đầu app tinh gọn:** Bỏ dòng `yt-dlp`, hiển thị gọn **`Sẵn sàng • CD`**.
-            - **Bố trí lại toàn bộ Trình phát Video chuẩn rạp phim:** Thanh trên thoáng rộng cho tiêu đề đầy đủ, cụm điều khiển (`Trước` • `-10s` • `Phát/Dừng` • `+10s` • `Tiếp`) đặt ở trung tâm, thanh tua & dãy nút công cụ (`Tốc độ`, `Cửa sổ PiP`, `Chia sẻ`, `Mở ngoài`) xếp gọn ở đáy màn hình.
+            ### Các nâng cấp nổi bật ở bản ${{ steps.release_tag.outputs.tag }}
+            - **Chọn giao diện Sáng / Tối / Theo hệ thống:** Bật đổi tức thì ngay trong **Cài đặt → Giao diện hiển thị** (đồng bộ cả màu thanh trạng thái).
+            - **Gắn tag nhãn chất lượng thực tế trên từng tệp trong Thư viện:** Hiển thị chính xác độ phân giải Video (`4K`, `2K`, `1080p`, `720p`...), bitrate Nhạc (`320k`, `256k`, `160k`, `128k`...) và chất lượng Ảnh (`4K`, `2K`, `Full HD`, `HD`).
+            - **Nâng chất lượng nghe nhạc thực chất:** Ưu tiên luồng **Opus ~160kbps / 256kbps** gốc của YouTube + bổ sung nút **Hi-Fi Boost** (`BassBoost` + `LoudnessEnhancer` phần cứng Android) ngay trong Trình phát Nhạc giúp nhạc 128kbps nghe đầy đặn và sáng rõ hơn.
+            - **Tối ưu tiếp dung lượng APK:** Lọc bỏ toàn bộ gói ngôn ngữ thừa (`vi`, `en` only).
           files: release-apks/*.apk

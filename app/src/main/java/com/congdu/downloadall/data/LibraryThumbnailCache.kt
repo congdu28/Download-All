@@ -10,14 +10,28 @@ import android.util.Size
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.math.min
+
+data class MediaTechInfo(
+    val durationMs: Long = 0L,
+    val qualityTag: String? = null
+)
 
 /**
- * Fast in-memory LRU thumbnail loader for Library items (Videos, Photos, and Audio tracks).
+ * Fast in-memory LRU thumbnail & technical quality metadata loader for Library items.
  */
 object LibraryThumbnailCache {
 
     private val cache = LruCache<String, Bitmap>(48)
-    private val durationCache = LruCache<String, Long>(120)
+    private val techInfoCache = LruCache<String, MediaTechInfo>(120)
+
+    fun cleanTrackTitle(displayName: String): String {
+        return displayName
+            .substringBeforeLast('.')
+            .replace(Regex("""\s*\[[a-zA-Z0-9_-]{6,22}]$"""), "")
+            .trim()
+            .ifBlank { displayName }
+    }
 
     fun formatDuration(durationMs: Long): String {
         if (durationMs <= 0L) return ""
@@ -32,35 +46,97 @@ object LibraryThumbnailCache {
         }
     }
 
-    suspend fun resolveDurationMs(context: Context, item: DownloadedMediaItem): Long {
-        if (item.kind == SavedMediaKind.IMAGE) return 0L
-        if (item.durationMs > 0L) return item.durationMs
+    suspend fun resolveTechInfo(context: Context, item: DownloadedMediaItem): MediaTechInfo {
         val key = item.uri.toString()
-        durationCache.get(key)?.let { return it }
+        techInfoCache.get(key)?.let { return it }
 
-        val extracted = withContext(Dispatchers.IO) {
-            val retriever = MediaMetadataRetriever()
-            try {
-                retriever.setDataSource(context, item.uri)
-                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-            } catch (_: Throwable) {
-                0L
-            } finally {
-                runCatching { retriever.release() }
+        val info = withContext(Dispatchers.IO) {
+            when (item.kind) {
+                SavedMediaKind.IMAGE -> extractImageQuality(context, item)
+                SavedMediaKind.VIDEO -> extractVideoTechInfo(context, item)
+                SavedMediaKind.AUDIO -> extractAudioTechInfo(context, item)
             }
         }
-        if (extracted > 0L) {
-            durationCache.put(key, extracted)
-        }
-        return extracted
+        techInfoCache.put(key, info)
+        return info
     }
 
-    fun cleanTrackTitle(displayName: String): String {
-        return displayName
-            .substringBeforeLast('.')
-            .replace(Regex("""\s*\[[a-zA-Z0-9_-]{6,22}]$"""), "")
-            .trim()
-            .ifBlank { displayName }
+    private fun extractImageQuality(context: Context, item: DownloadedMediaItem): MediaTechInfo = runCatching {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(item.uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+        val tag = when {
+            maxDim >= 3840 -> "4K"
+            maxDim >= 2048 -> "2K"
+            maxDim >= 1080 -> "Full HD"
+            maxDim >= 720 -> "HD"
+            maxDim > 0 -> "${bounds.outWidth}×${bounds.outHeight}"
+            else -> null
+        }
+        MediaTechInfo(durationMs = 0L, qualityTag = tag)
+    }.getOrDefault(MediaTechInfo())
+
+    private fun extractVideoTechInfo(context: Context, item: DownloadedMediaItem): MediaTechInfo {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(context, item.uri)
+            val dur = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+                ?: item.durationMs
+            val w = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+            val h = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+            // Use short edge so vertical 1080x1920 TikTok/Shorts properly show "1080p"!
+            val shortEdge = if (w > 0 && h > 0) min(w, h) else maxOf(w, h)
+            val tag = when {
+                shortEdge >= 2100 -> "4K"
+                shortEdge >= 1400 -> "2K"
+                shortEdge >= 1000 -> "1080p"
+                shortEdge >= 700 -> "720p"
+                shortEdge >= 460 -> "480p"
+                shortEdge >= 320 -> "360p"
+                shortEdge > 0 -> "${shortEdge}p"
+                else -> null
+            }
+            MediaTechInfo(durationMs = dur.coerceAtLeast(0L), qualityTag = tag)
+        } catch (_: Throwable) {
+            MediaTechInfo(durationMs = item.durationMs, qualityTag = null)
+        } finally {
+            runCatching { retriever.release() }
+        }
+    }
+
+    private fun extractAudioTechInfo(context: Context, item: DownloadedMediaItem): MediaTechInfo {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(context, item.uri)
+            val dur = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+                ?: item.durationMs
+            val rawBitrate = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toLongOrNull() ?: 0L
+            val kbps = when {
+                rawBitrate > 0L -> (rawBitrate / 1000L).toInt()
+                dur > 1000L && item.sizeBytes > 0L -> ((item.sizeBytes * 8L) / dur).toInt()
+                else -> 0
+            }
+            val tag = when {
+                kbps >= 600 -> "Lossless"
+                kbps >= 290 -> "320k"
+                kbps >= 220 -> "256k"
+                kbps >= 180 -> "192k"
+                kbps >= 140 -> "160k"
+                kbps >= 110 -> "128k"
+                kbps >= 80 -> "96k"
+                kbps > 0 -> "${kbps}k"
+                else -> null
+            }
+            MediaTechInfo(durationMs = dur.coerceAtLeast(0L), qualityTag = tag)
+        } catch (_: Throwable) {
+            val kbps = if (item.durationMs > 1000L && item.sizeBytes > 0L) {
+                ((item.sizeBytes * 8L) / item.durationMs).toInt()
+            } else 0
+            val fallbackTag = if (kbps > 0) "${kbps}k" else null
+            MediaTechInfo(durationMs = item.durationMs, qualityTag = fallbackTag)
+        } finally {
+            runCatching { retriever.release() }
+        }
     }
 
     suspend fun loadThumbnail(context: Context, item: DownloadedMediaItem): Bitmap? {
@@ -110,7 +186,6 @@ object LibraryThumbnailCache {
     }.getOrNull()
 
     private fun loadAudioThumb(context: Context, item: DownloadedMediaItem): Bitmap? = runCatching {
-        // 1. Check cached YouTube thumbnail first (fast disk hit!)
         val idMatch = Regex("""\[([a-zA-Z0-9_-]{11})]""").find(item.displayName)
         if (idMatch != null) {
             val cacheFile = File(File(context.filesDir, "track_thumbs"), "${idMatch.groupValues[1]}.jpg")
@@ -118,7 +193,6 @@ object LibraryThumbnailCache {
                 return decodeSmall(cacheFile.readBytes())
             }
         }
-        // 2. Check embedded artwork inside the audio file
         val retriever = MediaMetadataRetriever()
         try {
             retriever.setDataSource(context, item.uri)
