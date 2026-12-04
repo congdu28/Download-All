@@ -182,6 +182,7 @@ fun MainScreen(
 
     // App update state (from GitHub Releases)
     var availableRelease by remember { mutableStateOf<AppReleaseInfo?>(null) }
+    var showStartupUpdateDialog by remember { mutableStateOf(false) }
     var isCheckingAppUpdate by remember { mutableStateOf(false) }
     var appUpdateMessage by remember { mutableStateOf<String?>(null) }
     var isDownloadingApk by remember { mutableStateOf(false) }
@@ -204,11 +205,12 @@ fun MainScreen(
         }
     }
 
-    // Silent auto-check on startup
+    // Auto-check on startup and notify user via Popup Dialog when a newer release exists!
     LaunchedEffect(Unit) {
         val result = AppUpdater.checkForUpdate()
         if (result is AppUpdateResult.UpdateAvailable) {
             availableRelease = result.release
+            showStartupUpdateDialog = true
         }
     }
 
@@ -222,7 +224,7 @@ fun MainScreen(
         }
     }
 
-    // Debounced auto-preview fetcher (source + title + thumbnail + multi-photo gallery URLs)
+    // Debounced auto-preview fetcher (source + title + thumbnail + auto-select Video/Audio/Image tab!)
     LaunchedEffect(urlInput) {
         val cleaned = MainActivity.extractFirstUrl(urlInput)
         if (!cleaned.startsWith("http://") && !cleaned.startsWith("https://")) {
@@ -238,6 +240,10 @@ fun MainScreen(
         val fetched = LinkPreviewFetcher.fetchPreview(context, cleaned)
         linkPreview = fetched
         selectedImageUrls = fetched?.galleryImageUrls?.toSet().orEmpty()
+        // Automatically switch to the recommended tab (e.g., TikTok photo slideshow -> Image tab!)
+        if (fetched != null) {
+            mediaType = fetched.suggestedMediaType
+        }
         isLoadingPreview = false
     }
 
@@ -348,6 +354,9 @@ fun MainScreen(
                         ApkInstallOutcome.INSTALLER_OPENED -> "Đã tải xong! Chọn Cài đặt để cập nhật."
                         ApkInstallOutcome.NEED_INSTALL_PERMISSION -> "Hãy bật quyền \"Cho phép từ nguồn này\", sau đó quay lại bấm Tải lần nữa."
                     }
+                    if (outcome == ApkInstallOutcome.INSTALLER_OPENED) {
+                        showStartupUpdateDialog = false
+                    }
                     if (outcome == ApkInstallOutcome.NEED_INSTALL_PERMISSION) {
                         Toast.makeText(context, "Vui lòng cấp quyền cài đặt ứng dụng", Toast.LENGTH_LONG).show()
                     }
@@ -357,6 +366,82 @@ fun MainScreen(
                 }
             }
         }
+    }
+
+    // Startup Update Available Popup Dialog
+    if (showStartupUpdateDialog && availableRelease != null) {
+        val rel = availableRelease!!
+        AlertDialog(
+            onDismissRequest = { if (!isDownloadingApk) showStartupUpdateDialog = false },
+            icon = {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(Brush.linearGradient(listOf(BrandCyan, BrandBlue, BrandViolet))),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = AppVectorIcons.Update,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+            },
+            title = {
+                Text("Có bản cập nhật mới ${rel.tagName}!", fontWeight = FontWeight.Bold)
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val sizeNote = if (rel.apkSizeBytes > 0L) {
+                        " (${Formatter.formatShortFileSize(context, rel.apkSizeBytes)})"
+                    } else ""
+                    Text(
+                        text = "Phiên bản hiện tại: v${BuildConfig.VERSION_NAME}\nPhiên bản mới nhất: ${rel.tagName}$sizeNote\n\nCập nhật ngay để nhận các cải tiến giao diện, tính năng mới và sửa lỗi ổn định hơn.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    if (isDownloadingApk) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            LinearProgressIndicator(
+                                progress = { apkDownloadProgress },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(6.dp)
+                                    .clip(CircleShape)
+                            )
+                            Text(
+                                text = "Đang tải APK (${(apkDownloadProgress * 100).toInt()}%)...",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    } else if (!appUpdateMessage.isNullOrBlank()) {
+                        Text(
+                            text = appUpdateMessage!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !isDownloadingApk,
+                    onClick = { triggerApkInstall(rel) }
+                ) {
+                    Text(if (isDownloadingApk) "Đang tải..." else "Cập nhật ngay")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !isDownloadingApk,
+                    onClick = { showStartupUpdateDialog = false }
+                ) {
+                    Text("Để sau")
+                }
+            }
+        )
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -1572,18 +1657,25 @@ private fun LinkPreviewCard(
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (photoCount > 1) {
+                    if (preview != null) {
+                        val (recLabel, recColor) = when (preview.suggestedMediaType) {
+                            MediaType.IMAGE -> (if (photoCount > 1) "$photoCount ảnh" else "Đề xuất: Ảnh") to BrandEmerald
+                            MediaType.AUDIO -> "Đề xuất: Nhạc" to BrandPink
+                            MediaType.VIDEO -> "Đề xuất: Video" to BrandCyan
+                        }
                         Surface(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
-                                .clickable(onClick = onSwitchToImageTab),
-                            color = BrandEmerald.copy(alpha = 0.18f)
+                                .clickable {
+                                    if (preview.suggestedMediaType == MediaType.IMAGE) onSwitchToImageTab()
+                                },
+                            color = recColor.copy(alpha = 0.18f)
                         ) {
                             Text(
-                                text = "$photoCount ảnh • Chọn",
+                                text = recLabel,
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = BrandEmerald,
+                                color = recColor,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                             )
                         }

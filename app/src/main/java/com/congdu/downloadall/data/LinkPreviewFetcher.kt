@@ -17,7 +17,8 @@ data class LinkPreviewInfo(
     val title: String?,
     val author: String?,
     val thumbnail: Bitmap?,
-    val galleryImageUrls: List<String> = emptyList()
+    val galleryImageUrls: List<String> = emptyList(),
+    val suggestedMediaType: MediaType = MediaType.VIDEO
 )
 
 object LinkPreviewFetcher {
@@ -25,23 +26,40 @@ object LinkPreviewFetcher {
     private const val CHROME_UA =
         "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
 
+    private val AUDIO_DOMAINS = listOf(
+        "music.youtube.com",
+        "soundcloud.com",
+        "zingmp3.vn",
+        "nhaccuatui.com",
+        "audiomack.com",
+        "bandcamp.com"
+    )
+
+    private val DIRECT_AUDIO_EXTS = listOf(".mp3", ".m4a", ".flac", ".wav", ".ogg", ".opus", ".aac")
+    private val DIRECT_IMAGE_EXTS = listOf(".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif", ".bmp")
+
     suspend fun fetchPreview(context: Context, rawUrl: String): LinkPreviewInfo? = withContext(Dispatchers.IO) {
         val url = rawUrl.trim()
         if (!url.startsWith("http://") && !url.startsWith("https://")) return@withContext null
 
         val sourceName = detectSourceLabel(url)
         val lower = url.lowercase()
+        val pathLower = lower.substringBefore("?")
 
         var title: String? = null
         var author: String? = null
         var thumbUrl: String? = null
         val galleryUrls = LinkedHashSet<String>()
+        var suggestedType: MediaType = when {
+            DIRECT_IMAGE_EXTS.any { pathLower.endsWith(it) } -> MediaType.IMAGE
+            DIRECT_AUDIO_EXTS.any { pathLower.endsWith(it) } -> MediaType.AUDIO
+            AUDIO_DOMAINS.any { lower.contains(it) } -> MediaType.AUDIO
+            lower.contains("pinterest.com/pin") || lower.contains("pin.it") -> MediaType.IMAGE
+            else -> MediaType.VIDEO
+        }
 
         // 1. Direct image URL
-        val pathLower = url.substringBefore("?").lowercase()
-        if (pathLower.endsWith(".jpg") || pathLower.endsWith(".jpeg") ||
-            pathLower.endsWith(".png") || pathLower.endsWith(".webp") || pathLower.endsWith(".gif")
-        ) {
+        if (DIRECT_IMAGE_EXTS.any { pathLower.endsWith(it) }) {
             val bmp = downloadBitmap(context, url, maxWidth = 720)
             return@withContext LinkPreviewInfo(
                 url = url,
@@ -49,12 +67,16 @@ object LinkPreviewFetcher {
                 title = url.substringAfterLast("/").substringBefore("?").ifBlank { "Hình ảnh trực tiếp" },
                 author = null,
                 thumbnail = bmp,
-                galleryImageUrls = listOf(url)
+                galleryImageUrls = listOf(url),
+                suggestedMediaType = MediaType.IMAGE
             )
         }
 
-        // 2. YouTube oEmbed + thumbnail
+        // 2. YouTube / YouTube Music oEmbed + thumbnail
         if (lower.contains("youtube.com") || lower.contains("youtu.be")) {
+            if (lower.contains("music.youtube.com")) {
+                suggestedType = MediaType.AUDIO
+            }
             runCatching {
                 val encoded = URLEncoder.encode(url, "UTF-8")
                 val json = JSONObject(httpGetText(context, "https://www.youtube.com/oembed?url=$encoded&format=json", false))
@@ -72,17 +94,25 @@ object LinkPreviewFetcher {
             }
         }
 
-        // 3. TikTok (supports vt.tiktok.com, vm.tiktok.com AND multi-photo slideshows!)
+        // 3. TikTok (detects Photo Slideshow vs Video accurately!)
         if (lower.contains("tiktok.com")) {
             TikTokDownloader.fetchMeta(url)?.let { meta ->
                 title = meta.title.takeIf { it.isNotBlank() }
                 author = meta.author
                 thumbUrl = meta.coverUrl ?: meta.imageUrls.firstOrNull()
                 if (meta.imageUrls.isNotEmpty()) {
+                    // TikTok Photo Mode / Slideshow -> automatically recommend IMAGE tab!
+                    suggestedType = MediaType.IMAGE
                     galleryUrls.addAll(meta.imageUrls)
-                } else if (!meta.coverUrl.isNullOrBlank()) {
-                    galleryUrls.add(meta.coverUrl)
+                } else {
+                    suggestedType = MediaType.VIDEO
+                    if (!meta.coverUrl.isNullOrBlank()) {
+                        galleryUrls.add(meta.coverUrl)
+                    }
                 }
+            }
+            if (lower.contains("/photo/")) {
+                suggestedType = MediaType.IMAGE
             }
             if (thumbUrl == null) {
                 runCatching {
@@ -96,7 +126,7 @@ object LinkPreviewFetcher {
             }
         }
 
-        // 4. X / Twitter via vxtwitter (supports multi-photo tweets!)
+        // 4. X / Twitter via vxtwitter (detects Photo tweet vs Video tweet!)
         if (lower.contains("x.com/") || lower.contains("twitter.com/")) {
             val match = Regex("""(?:x\.com|twitter\.com)/([^/\s]+)/status/(\d+)""", RegexOption.IGNORE_CASE).find(url)
             if (match != null) {
@@ -107,25 +137,36 @@ object LinkPreviewFetcher {
                     title = json.optString("text").takeIf { it.isNotBlank() }
                     author = json.optString("user_name").takeIf { it.isNotBlank() } ?: "@$user"
                     val mediaExt = json.optJSONArray("media_extended")
+                    var hasVideo = false
+                    var hasImage = false
                     if (mediaExt != null) {
                         for (i in 0 until mediaExt.length()) {
                             val item = mediaExt.getJSONObject(i)
-                            val type = item.optString("type")
+                            val type = item.optString("type").lowercase()
                             val imgUrl = item.optString("url")
                             val thumb = item.optString("thumbnail_url")
                             if (type == "image" && imgUrl.startsWith("http")) {
+                                hasImage = true
                                 galleryUrls.add(imgUrl)
                                 if (thumbUrl == null) thumbUrl = imgUrl
-                            } else if (thumbUrl == null && thumb.startsWith("http")) {
-                                thumbUrl = thumb
+                            } else if (type == "video" || type == "gif") {
+                                hasVideo = true
+                                if (thumbUrl == null && thumb.startsWith("http")) {
+                                    thumbUrl = thumb
+                                }
                             }
                         }
+                    }
+                    if (hasImage && !hasVideo) {
+                        suggestedType = MediaType.IMAGE
+                    } else if (hasVideo) {
+                        suggestedType = MediaType.VIDEO
                     }
                 }
             }
         }
 
-        // 5. Generic HTML OpenGraph + Instagram/Threads carousel extraction
+        // 5. Generic HTML OpenGraph + Instagram/Threads/Facebook detection
         if (title == null || thumbUrl == null || galleryUrls.isEmpty()) {
             runCatching {
                 val html = httpGetText(context, url, useCookies = true)
@@ -135,8 +176,13 @@ object LinkPreviewFetcher {
                         ?: Regex("""<title[^>]*>(.*?)</title>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
                             .find(html)?.groupValues?.getOrNull(1)?.trim()
                 }
+                val hasOgVideo = extractMeta(html, "og:video") != null ||
+                    extractMeta(html, "og:video:url") != null ||
+                    extractMeta(html, "og:video:secure_url") != null ||
+                    html.contains("\"is_video\":true") ||
+                    lower.contains("/reel/") || lower.contains("/reels/") || lower.contains("/watch") || lower.contains("/videos/")
+
                 if (galleryUrls.isEmpty()) {
-                    // Check Instagram / Threads display_url carousel embeds
                     Regex(""""display_url"\s*:\s*"(https?:[^"]+)"""").findAll(html).forEach { m ->
                         val cleaned = cleanEscapedUrl(m.groupValues[1])
                         if (cleaned.startsWith("http")) galleryUrls.add(cleaned)
@@ -151,6 +197,16 @@ object LinkPreviewFetcher {
                 if (galleryUrls.isEmpty() && thumbUrl != null) {
                     galleryUrls.add(thumbUrl!!)
                 }
+
+                // If it's an Instagram / Threads / Facebook photo post with no video metadata -> suggest IMAGE!
+                val isPhotoPostHint = (lower.contains("instagram.com/p/") ||
+                    lower.contains("facebook.com/photo") ||
+                    lower.contains("fbid=") ||
+                    lower.contains("threads.net/") ||
+                    lower.contains("threads.com/")) && !hasOgVideo && galleryUrls.isNotEmpty()
+                if (isPhotoPostHint && suggestedType == MediaType.VIDEO) {
+                    suggestedType = MediaType.IMAGE
+                }
             }
         }
 
@@ -164,7 +220,8 @@ object LinkPreviewFetcher {
             title = cleanTitle,
             author = author,
             thumbnail = bitmap,
-            galleryImageUrls = galleryUrls.map { cleanEscapedUrl(decodeHtmlEntities(it)) }.distinct().take(20)
+            galleryImageUrls = galleryUrls.map { cleanEscapedUrl(decodeHtmlEntities(it)) }.distinct().take(20),
+            suggestedMediaType = suggestedType
         )
     }
 
@@ -176,6 +233,7 @@ object LinkPreviewFetcher {
     fun detectSourceLabel(url: String): String {
         val lower = url.lowercase()
         return when {
+            lower.contains("music.youtube.com") -> "YouTube Music"
             lower.contains("youtube.com") || lower.contains("youtu.be") -> "YouTube"
             lower.contains("tiktok.com") || lower.contains("douyin.com") -> "TikTok"
             lower.contains("facebook.com") || lower.contains("fb.watch") || lower.contains("fb.com") -> "Facebook"

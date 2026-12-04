@@ -76,11 +76,9 @@ jobs:
             - **`DownloadAll-${{ steps.release_tag.outputs.tag }}-arm64-v8a.apk`** *(Khuyên dùng)*: Nhẹ, tối ưu cho hầu hết điện thoại Android hiện đại (64-bit).
             - **`DownloadAll-${{ steps.release_tag.outputs.tag }}-armeabi-v7a.apk`**: Dành cho điện thoại Android đời cũ (32-bit).
 
-            ### Đại tu giao diện UI/UX chuẩn hiện đại ở bản ${{ steps.release_tag.outputs.tag }}
-            - **Tab Cài đặt dạng Accordion xổ xuống gọn gàng:** Nhóm rõ ràng thành `LƯU TRỮ & TÀI KHOẢN` và `HỆ THỐNG & CẬP NHẬT` — mỗi mục hiển thị gọn 1 dòng (icon màu + tiêu đề + trạng thái hiện tại + mũi tên xoay), bấm vào mới xổ mượt ra bảng tùy chỉnh; mục Cookie dùng luôn 6 logo gốc chuẩn vector.
-            - **Tab Đã tải hoàn toàn mới:**
-              - Hiển thị **ảnh thumbnail thật** của từng Video, Ảnh và bài Nhạc (có cache RAM siêu mượt).
-              - Bỏ mã `[ID]` thừa trong tên tệp, giữ gọn 1 dòng thông tin (nhãn định dạng `MP4`/`M4A`/`MP3`/`JPG` + dung lượng + ngày giờ không bị rớt dòng).
-              - Gộp Chia sẻ / Mở app ngoài / Xóa vào nút **menu `⋮`** giúp tên bài hát/video thoáng rộng; thanh lọc dạng viên thuốc hiện đại + ô tìm kiếm nhanh.
-            - **Bảng màu Dark Slate tinh tế đồng bộ cả 3 tab** (loại bỏ nền thẻ xám thô), giữ nguyên dung lượng siêu nhẹ **~19 MB**.
+            ### Nâng cấp trải nghiệm thông minh ở bản ${{ steps.release_tag.outputs.tag }}
+            - **Tự động nhận diện & tự chuyển đúng tab (`Video` / `Nhạc` / `Ảnh`):** Chia sẻ bài đăng ảnh TikTok (slideshow), ảnh X/Twitter, Pinterest, Instagram photo hay link ảnh trực tiếp sẽ **tự động chuyển thẳng sang tab Ảnh** (bung ngay lưới chọn từng ảnh); link YouTube Music / SoundCloud tự chuyển sang tab **Nhạc**.
+            - **Popup thông báo cập nhật ngay khi mở app:** Tự động kiểm tra bản mới từ GitHub Releases lúc khởi động và hiển thị hộp thoại thông báo rõ ràng kèm nút **Cập nhật ngay** & thanh tiến độ tải APK trực tiếp.
+            - **Thông tin ứng dụng trong Cài đặt:** Ghi rõ **Tác giả: CD** kèm tóm tắt các tính năng nổi bật của ứng dụng.
+            - Giữ nguyên dung lượng siêu nhẹ **~19 MB** và giao diện Dark Slate hiện đại.
           files: release-apks/*.apk
