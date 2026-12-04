@@ -82,6 +82,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.congdu.downloadall.PipVideoBridge
 import com.congdu.downloadall.data.DownloadedMediaItem
 import com.congdu.downloadall.data.LibraryThumbnailCache
 import com.congdu.downloadall.data.SavedMediaKind
@@ -182,13 +184,25 @@ private fun VideoPlayerWithPipOverlay(
     var showSpeedDialog by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
 
-    // Floating PiP state
+    // Floating in-app PiP & Android System PiP state
     var isPipMode by remember { mutableStateOf(false) }
     var pipOffsetX by remember { mutableFloatStateOf(0f) }
     var pipOffsetY by remember { mutableFloatStateOf(0f) }
+    val isInSystemPip by PipVideoBridge.isInSystemPip.collectAsStateWithLifecycle()
 
-    // Pressing system Back in full-screen minimizes to floating PiP (user can dismiss PiP anytime with X!)
-    BackHandler(enabled = !isPipMode) {
+    // Sync active video state with MainActivity so pressing Home enters Android System PiP!
+    LaunchedEffect(isPlaying, videoAspectRatio) {
+        PipVideoBridge.updateVideoState(active = true, widthRatio = videoAspectRatio)
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            PipVideoBridge.updateVideoState(active = false)
+        }
+    }
+
+    // Pressing system Back in full-screen minimizes to floating in-app PiP (user can dismiss anytime with X)
+    BackHandler(enabled = !isPipMode && !isInSystemPip) {
         isPipMode = true
     }
 
@@ -354,7 +368,17 @@ private fun VideoPlayerWithPipOverlay(
         )
     }
 
-    if (isPipMode) {
+    if (isInSystemPip) {
+        // Native Android System PiP window (when user exited to Home screen / another app)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black),
+            contentAlignment = Alignment.Center
+        ) {
+            videoSurface(Modifier.fillMaxSize())
+        }
+    } else if (isPipMode) {
         // Floating Draggable PiP Window — does NOT block interaction with the app behind it!
         Box(modifier = Modifier.fillMaxSize()) {
             val pipWidth = if (videoAspectRatio < 0.85f) 142.dp else 216.dp

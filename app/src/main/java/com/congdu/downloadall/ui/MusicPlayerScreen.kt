@@ -61,6 +61,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -179,6 +180,12 @@ fun MusicMiniPlayerBar(
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val containerColor = if (isDark) Color(0xFF1A1433) else Color.White
+    val primaryText = if (isDark) Color.White else Color(0xFF0F172A)
+    val secondaryText = if (isDark) Color.White.copy(alpha = 0.68f) else Color(0xFF475569)
+    val trackBg = if (isDark) Color.White.copy(alpha = 0.14f) else Color(0xFFE2E8F0)
+
     val progress = if (state.durationMs > 0) {
         (state.positionMs.toFloat() / state.durationMs.toFloat()).coerceIn(0f, 1f)
     } else 0f
@@ -187,10 +194,11 @@ fun MusicMiniPlayerBar(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 10.dp, vertical = 6.dp)
+            .shadow(if (isDark) 4.dp else 8.dp, RoundedCornerShape(16.dp))
             .clip(RoundedCornerShape(16.dp))
+            .border(1.dp, if (isDark) Color.White.copy(alpha = 0.08f) else Color(0xFFE2E8F0), RoundedCornerShape(16.dp))
             .clickable(onClick = onExpand),
-        color = Color(0xFF1A1433),
-        tonalElevation = 6.dp
+        color = containerColor
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             LinearProgressIndicator(
@@ -199,7 +207,7 @@ fun MusicMiniPlayerBar(
                     .fillMaxWidth()
                     .height(2.5.dp),
                 color = BrandPink,
-                trackColor = Color.White.copy(alpha = 0.14f)
+                trackColor = trackBg
             )
             Row(
                 modifier = Modifier
@@ -237,7 +245,7 @@ fun MusicMiniPlayerBar(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = state.title.ifBlank { "Đang phát nhạc" },
-                        color = Color.White,
+                        color = primaryText,
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
@@ -245,7 +253,7 @@ fun MusicMiniPlayerBar(
                     )
                     Text(
                         text = state.artist.ifBlank { "Download All" },
-                        color = Color.White.copy(alpha = 0.68f),
+                        color = secondaryText,
                         style = MaterialTheme.typography.labelSmall,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -256,7 +264,7 @@ fun MusicMiniPlayerBar(
                     Icon(
                         imageVector = if (state.isPlaying) AppVectorIcons.Pause else Icons.Default.PlayArrow,
                         contentDescription = if (state.isPlaying) "Tạm dừng" else "Phát",
-                        tint = Color.White,
+                        tint = primaryText,
                         modifier = Modifier.size(24.dp)
                     )
                 }
@@ -265,7 +273,7 @@ fun MusicMiniPlayerBar(
                     Icon(
                         imageVector = AppVectorIcons.SkipNext,
                         contentDescription = "Bài tiếp",
-                        tint = Color.White,
+                        tint = primaryText,
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -274,7 +282,7 @@ fun MusicMiniPlayerBar(
                     Icon(
                         imageVector = Icons.Default.Close,
                         contentDescription = "Tắt nhạc",
-                        tint = Color.White.copy(alpha = 0.65f),
+                        tint = secondaryText,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -417,14 +425,21 @@ fun FullMusicPlayerOverlay(
         )
     }
 
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val primaryText = if (isDark) Color.White else Color(0xFF0F172A)
+    val secondaryText = if (isDark) Color.White.copy(alpha = 0.72f) else Color(0xFF475569)
+    val glassSurface = if (isDark) Color.White.copy(alpha = 0.11f) else Color(0xFF0F172A).copy(alpha = 0.07f)
+    val inactiveIcon = if (isDark) Color.White.copy(alpha = 0.5f) else Color(0xFF64748B)
+    val sliderTrackInactive = if (isDark) Color.White.copy(alpha = 0.24f) else Color(0xFFCBD5E1)
+
     Box(modifier = Modifier.fillMaxSize()) {
-        // Layer 1: Full-bleed Blurred Thumbnail Background (Apple Music / Spotify Canvas style)
+        // Layer 1: Full-bleed Blurred Thumbnail Background (adapts beautifully to Dark & Light Mode!)
         val art = state.albumArt
         if (art != null) {
             val blurModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 Modifier
                     .fillMaxSize()
-                    .blur(30.dp)
+                    .blur(32.dp)
             } else {
                 Modifier.fillMaxSize()
             }
@@ -434,19 +449,29 @@ fun FullMusicPlayerOverlay(
                 contentScale = ContentScale.Crop,
                 modifier = blurModifier
             )
-            // Rich atmospheric dark gradient overlay so UI controls always have crisp readability
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
-                        Brush.verticalGradient(
-                            colorStops = arrayOf(
-                                0.0f to Color(0x99080A14),
-                                0.45f to Color(0xBD0A0D19),
-                                0.78f to Color(0xE8070911),
-                                1.0f to Color(0xFA05070D)
+                        if (isDark) {
+                            Brush.verticalGradient(
+                                colorStops = arrayOf(
+                                    0.0f to Color(0x99080A14),
+                                    0.45f to Color(0xBD0A0D19),
+                                    0.78f to Color(0xE8070911),
+                                    1.0f to Color(0xFA05070D)
+                                )
                             )
-                        )
+                        } else {
+                            Brush.verticalGradient(
+                                colorStops = arrayOf(
+                                    0.0f to Color(0xCCEEF4FB),
+                                    0.45f to Color(0xE0F4F7FC),
+                                    0.78f to Color(0xF2F8FAFC),
+                                    1.0f to Color(0xFCFFFFFF)
+                                )
+                            )
+                        }
                     )
             )
         } else {
@@ -454,9 +479,15 @@ fun FullMusicPlayerOverlay(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
-                        Brush.verticalGradient(
-                            listOf(Color(0xFF231144), Color(0xFF111827), Color(0xFF060810))
-                        )
+                        if (isDark) {
+                            Brush.verticalGradient(
+                                listOf(Color(0xFF231144), Color(0xFF111827), Color(0xFF060810))
+                            )
+                        } else {
+                            Brush.verticalGradient(
+                                listOf(Color(0xFFEDE9FE), Color(0xFFF3F6FC), Color(0xFFFFFFFF))
+                            )
+                        }
                     )
             )
         }
@@ -481,13 +512,13 @@ fun FullMusicPlayerOverlay(
                         .size(40.dp)
                         .clip(CircleShape)
                         .clickable(onClick = onMinimize),
-                    color = Color.White.copy(alpha = 0.12f)
+                    color = glassSurface
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = AppVectorIcons.ChevronDown,
                             contentDescription = "Thu nhỏ",
-                            tint = Color.White,
+                            tint = primaryText,
                             modifier = Modifier.size(24.dp)
                         )
                     }
@@ -498,23 +529,23 @@ fun FullMusicPlayerOverlay(
                 ) {
                     Text(
                         text = "ĐANG PHÁT NHẠC",
-                        color = Color.White.copy(alpha = 0.65f),
+                        color = secondaryText,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 1.2.sp
                     )
                     Text(
                         text = "Bài ${state.currentIndex + 1} / ${state.playlist.size}",
-                        color = Color.White,
+                        color = primaryText,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
                 IconButton(onClick = { onShare(currentItem) }) {
-                    Icon(Icons.Default.Share, contentDescription = "Chia sẻ", tint = Color.White)
+                    Icon(Icons.Default.Share, contentDescription = "Chia sẻ", tint = primaryText)
                 }
                 IconButton(onClick = { onOpenExternal(currentItem) }) {
-                    Icon(AppVectorIcons.OpenExternal, contentDescription = "Mở app ngoài", tint = Color.White)
+                    Icon(AppVectorIcons.OpenExternal, contentDescription = "Mở app ngoài", tint = primaryText)
                 }
             }
 
@@ -525,7 +556,7 @@ fun FullMusicPlayerOverlay(
                     .shadow(22.dp, RoundedCornerShape(26.dp))
                     .clip(RoundedCornerShape(26.dp))
                     .background(Brush.linearGradient(listOf(BrandViolet, BrandPink, BrandBlue)))
-                    .border(1.5.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(26.dp)),
+                    .border(1.5.dp, if (isDark) Color.White.copy(alpha = 0.25f) else Color.White, RoundedCornerShape(26.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 if (art != null) {
@@ -545,14 +576,14 @@ fun FullMusicPlayerOverlay(
                 }
             }
 
-            // Track Info Block (clean editorial left-aligned style)
+            // Track Info Block
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
                     text = state.title.ifBlank { currentItem.displayName.substringBeforeLast('.') },
-                    color = Color.White,
+                    color = primaryText,
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.ExtraBold,
                     maxLines = 1,
@@ -567,7 +598,7 @@ fun FullMusicPlayerOverlay(
                 ) {
                     Text(
                         text = state.artist,
-                        color = Color.White.copy(alpha = 0.78f),
+                        color = secondaryText,
                         style = MaterialTheme.typography.bodyMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -575,12 +606,12 @@ fun FullMusicPlayerOverlay(
                     )
                     Surface(
                         shape = RoundedCornerShape(8.dp),
-                        color = Color.White.copy(alpha = 0.14f)
+                        color = glassSurface
                     ) {
                         val extLabel = currentItem.displayName.substringAfterLast('.', "M4A").uppercase()
                         Text(
                             text = "$extLabel • ${Formatter.formatShortFileSize(context, currentItem.sizeBytes)}",
-                            color = Color.White.copy(alpha = 0.9f),
+                            color = primaryText,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
@@ -593,11 +624,11 @@ fun FullMusicPlayerOverlay(
                         if (state.hiFiBoostEnabled) {
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
-                                color = BrandViolet.copy(alpha = 0.28f)
+                                color = BrandViolet.copy(alpha = 0.2f)
                             ) {
                                 Text(
                                     text = "Hi-Fi Boost",
-                                    color = BrandPink,
+                                    color = if (isDark) BrandPink else BrandViolet,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
@@ -607,11 +638,11 @@ fun FullMusicPlayerOverlay(
                         if (state.playbackSpeed != 1.0f) {
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
-                                color = BrandCyan.copy(alpha = 0.22f)
+                                color = BrandCyan.copy(alpha = 0.2f)
                             ) {
                                 Text(
                                     text = "Tốc độ ${formatSpeedLabel(state.playbackSpeed)}",
-                                    color = BrandCyan,
+                                    color = if (isDark) BrandCyan else Color(0xFF0284C7),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
@@ -621,11 +652,11 @@ fun FullMusicPlayerOverlay(
                         if (state.sleepTimerRemainingSec > 0L) {
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
-                                color = BrandEmerald.copy(alpha = 0.22f)
+                                color = BrandEmerald.copy(alpha = 0.2f)
                             ) {
                                 Text(
                                     text = "Tắt sau ${formatSeconds(state.sleepTimerRemainingSec)}",
-                                    color = BrandEmerald,
+                                    color = if (isDark) BrandEmerald else Color(0xFF059669),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
@@ -658,9 +689,9 @@ fun FullMusicPlayerOverlay(
                     },
                     valueRange = 0f..safeDuration.toFloat(),
                     colors = SliderDefaults.colors(
-                        thumbColor = Color.White,
+                        thumbColor = if (isDark) Color.White else BrandViolet,
                         activeTrackColor = BrandPink,
-                        inactiveTrackColor = Color.White.copy(alpha = 0.24f)
+                        inactiveTrackColor = sliderTrackInactive
                     )
                 )
 
@@ -668,8 +699,8 @@ fun FullMusicPlayerOverlay(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(formatMillis(sliderPos), color = Color.White.copy(alpha = 0.9f), fontSize = 12.sp)
-                    Text(formatMillis(state.durationMs), color = Color.White.copy(alpha = 0.65f), fontSize = 12.sp)
+                    Text(formatMillis(sliderPos), color = primaryText, fontSize = 12.sp)
+                    Text(formatMillis(state.durationMs), color = secondaryText, fontSize = 12.sp)
                 }
 
                 // Transport Row: Shuffle | Prev | Play/Pause | Next | Repeat
@@ -682,7 +713,7 @@ fun FullMusicPlayerOverlay(
                         Icon(
                             imageVector = AppVectorIcons.Shuffle,
                             contentDescription = "Ngẫu nhiên",
-                            tint = if (state.shuffleEnabled) BrandCyan else Color.White.copy(alpha = 0.5f),
+                            tint = if (state.shuffleEnabled) BrandCyan else inactiveIcon,
                             modifier = Modifier.size(22.dp)
                         )
                     }
@@ -691,7 +722,7 @@ fun FullMusicPlayerOverlay(
                         Icon(
                             imageVector = AppVectorIcons.SkipPrevious,
                             contentDescription = "Bài trước",
-                            tint = Color.White,
+                            tint = primaryText,
                             modifier = Modifier.size(36.dp)
                         )
                     }
@@ -725,7 +756,7 @@ fun FullMusicPlayerOverlay(
                         Icon(
                             imageVector = AppVectorIcons.SkipNext,
                             contentDescription = "Bài tiếp",
-                            tint = Color.White,
+                            tint = primaryText,
                             modifier = Modifier.size(36.dp)
                         )
                     }
@@ -735,7 +766,7 @@ fun FullMusicPlayerOverlay(
                             Icon(
                                 imageVector = AppVectorIcons.Repeat,
                                 contentDescription = "Lặp lại",
-                                tint = if (state.repeatMode != RepeatMode.OFF) BrandPink else Color.White.copy(alpha = 0.5f),
+                                tint = if (state.repeatMode != RepeatMode.OFF) BrandPink else inactiveIcon,
                                 modifier = Modifier.size(22.dp)
                             )
                         }
@@ -757,7 +788,7 @@ fun FullMusicPlayerOverlay(
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(18.dp),
-                    color = Color.White.copy(alpha = 0.10f)
+                    color = glassSurface
                 ) {
                     Row(
                         modifier = Modifier
@@ -770,6 +801,7 @@ fun FullMusicPlayerOverlay(
                             icon = AppVectorIcons.Equalizer,
                             label = if (state.hiFiBoostEnabled) "Hi-Fi ON" else "Hi-Fi",
                             active = state.hiFiBoostEnabled,
+                            isDark = isDark,
                             onClick = { MusicPlayerController.toggleHiFiBoost(context) }
                         )
 
@@ -777,6 +809,7 @@ fun FullMusicPlayerOverlay(
                             icon = AppVectorIcons.Speed,
                             label = formatSpeedLabel(state.playbackSpeed),
                             active = state.playbackSpeed != 1.0f,
+                            isDark = isDark,
                             onClick = { showSpeedDialog = true }
                         )
 
@@ -784,6 +817,7 @@ fun FullMusicPlayerOverlay(
                             icon = AppVectorIcons.Timer,
                             label = if (state.sleepTimerRemainingSec > 0L) formatSeconds(state.sleepTimerRemainingSec) else "Hẹn giờ",
                             active = state.sleepTimerRemainingSec > 0L,
+                            isDark = isDark,
                             onClick = { showTimerDialog = true }
                         )
 
@@ -791,6 +825,7 @@ fun FullMusicPlayerOverlay(
                             icon = AppVectorIcons.QueueMusic,
                             label = "Danh sách",
                             active = false,
+                            isDark = isDark,
                             onClick = { showQueueDialog = true }
                         )
                     }
@@ -805,8 +840,13 @@ private fun PlayerToolPill(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     active: Boolean,
+    isDark: Boolean,
     onClick: () -> Unit
 ) {
+    val activeTint = if (isDark) BrandCyan else BrandViolet
+    val idleIconTint = if (isDark) Color.White.copy(alpha = 0.88f) else Color(0xFF334155)
+    val idleTextTint = if (isDark) Color.White.copy(alpha = 0.8f) else Color(0xFF475569)
+
     Column(
         modifier = Modifier
             .clip(RoundedCornerShape(10.dp))
@@ -818,12 +858,12 @@ private fun PlayerToolPill(
         Icon(
             imageVector = icon,
             contentDescription = label,
-            tint = if (active) BrandCyan else Color.White.copy(alpha = 0.88f),
+            tint = if (active) activeTint else idleIconTint,
             modifier = Modifier.size(18.dp)
         )
         Text(
             text = label,
-            color = if (active) BrandCyan else Color.White.copy(alpha = 0.8f),
+            color = if (active) activeTint else idleTextTint,
             fontSize = 10.sp,
             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
         )

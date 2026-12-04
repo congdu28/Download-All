@@ -39,6 +39,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -47,6 +49,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Warning
@@ -94,7 +97,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -104,6 +109,7 @@ import com.congdu.downloadall.BuildConfig
 import com.congdu.downloadall.DownloadAllApp
 import com.congdu.downloadall.EngineState
 import com.congdu.downloadall.MainActivity
+import com.congdu.downloadall.PipVideoBridge
 import com.congdu.downloadall.SharedLinkEvent
 import com.congdu.downloadall.data.ApkInstallOutcome
 import com.congdu.downloadall.data.AppPreferences
@@ -119,8 +125,11 @@ import com.congdu.downloadall.data.DownloadedMediaItem
 import com.congdu.downloadall.data.LinkPreviewFetcher
 import com.congdu.downloadall.data.LinkPreviewInfo
 import com.congdu.downloadall.data.MediaExporter
+import com.congdu.downloadall.data.MediaSearchEngine
+import com.congdu.downloadall.data.MediaSearchResult
 import com.congdu.downloadall.data.MediaType
 import com.congdu.downloadall.data.SavedMediaKind
+import com.congdu.downloadall.data.SearchSource
 import com.congdu.downloadall.data.StorageMode
 import com.congdu.downloadall.data.StorageSettings
 import com.congdu.downloadall.data.VideoQuality
@@ -170,6 +179,7 @@ fun MainScreen(
     val downloadState by DownloadStateHolder.state.collectAsStateWithLifecycle()
     val libraryRefreshSignal by DownloadStateHolder.libraryRefreshSignal.collectAsStateWithLifecycle()
     val musicState by MusicPlayerController.state.collectAsStateWithLifecycle()
+    val isInSystemPip by PipVideoBridge.isInSystemPip.collectAsStateWithLifecycle()
 
     var libraryItems by remember { mutableStateOf<List<DownloadedMediaItem>>(emptyList()) }
     var itemPendingDelete by remember { mutableStateOf<DownloadedMediaItem?>(null) }
@@ -442,6 +452,19 @@ fun MainScreen(
                 }
             }
         )
+    }
+
+    // In Android System PiP mode, render ONLY the clean edge-to-edge Video player
+    if (isInSystemPip && activePlayerSession != null) {
+        val (playlist, startIdx) = activePlayerSession!!
+        InAppMediaPlayerOverlay(
+            playlist = playlist,
+            initialIndex = startIdx,
+            onShare = shareMediaItem,
+            onOpenExternal = openExternalApp,
+            onDismiss = { activePlayerSession = null }
+        )
+        return
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -868,6 +891,8 @@ private fun DownloadTab(
     onRetryEngineInit: () -> Unit
 ) {
     val clipboard = LocalClipboardManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val searchScope = rememberCoroutineScope()
     val isRunning = downloadState is DownloadTaskState.Running
     val isEngineReady = engineState is EngineState.Ready
     val detectedPlatform = remember(urlInput) { DetectedPlatform.detectFromUrl(urlInput) }
@@ -875,7 +900,47 @@ private fun DownloadTab(
         val c = MainActivity.extractFirstUrl(urlInput)
         c.startsWith("http://") || c.startsWith("https://")
     }
+    val isSearchQueryMode = urlInput.isNotBlank() && !hasValidUrl
     val galleryUrls = linkPreview?.galleryImageUrls.orEmpty()
+
+    var searchSource by remember { mutableStateOf(SearchSource.YOUTUBE) }
+    var isSearching by remember { mutableStateOf(false) }
+    var searchResults by remember { mutableStateOf<List<MediaSearchResult>>(emptyList()) }
+    var searchError by remember { mutableStateOf<String?>(null) }
+    var lastSearchedKey by remember { mutableStateOf("") }
+
+    val triggerSearch: (SearchSource) -> Unit = { source ->
+        val q = urlInput.trim()
+        if (q.isNotBlank() && !hasValidUrl) {
+            keyboardController?.hide()
+            searchSource = source
+            isSearching = true
+            searchError = null
+            lastSearchedKey = "${source.name}|$q"
+            searchScope.launch {
+                val res = MediaSearchEngine.search(q, source)
+                isSearching = false
+                res.onSuccess { list ->
+                    searchResults = list
+                    if (list.isEmpty()) {
+                        searchError = "Không tìm thấy kết quả phù hợp trên ${source.label}"
+                    }
+                }.onFailure { err ->
+                    searchResults = emptyList()
+                    searchError = "Lỗi tìm kiếm: ${err.message}"
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(urlInput) {
+        if (urlInput.isBlank() || hasValidUrl) {
+            searchResults = emptyList()
+            searchError = null
+            isSearching = false
+            lastSearchedKey = ""
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -909,14 +974,14 @@ private fun DownloadTab(
             }
         }
 
-        // 2. Clean Link Input Bar
+        // 2. Clean Link & Search Input Bar (paste link OR type song/video name to search YouTube/TikTok!)
         OutlinedTextField(
             value = urlInput,
             onValueChange = onUrlChange,
             modifier = Modifier.fillMaxWidth(),
             placeholder = {
                 Text(
-                    "Dán hoặc chia sẻ link vào đây...",
+                    "Dán link hoặc tìm tên bài hát, video...",
                     style = MaterialTheme.typography.bodyMedium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -924,14 +989,54 @@ private fun DownloadTab(
             },
             singleLine = true,
             shape = RoundedCornerShape(16.dp),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(
+                onSearch = {
+                    if (isSearchQueryMode) triggerSearch(searchSource)
+                }
+            ),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = MaterialTheme.colorScheme.surface,
                 unfocusedContainerColor = MaterialTheme.colorScheme.surface,
                 focusedBorderColor = MaterialTheme.colorScheme.primary,
-                unfocusedBorderColor = MaterialTheme.colorScheme.surfaceVariant
+                unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
             ),
             trailingIcon = {
-                if (urlInput.isNotEmpty()) {
+                if (isSearchQueryMode) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(end = 6.dp)
+                    ) {
+                        Surface(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { triggerSearch(searchSource) },
+                            color = MaterialTheme.colorScheme.primary
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Search,
+                                    contentDescription = "Tìm",
+                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = "Tìm",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimary
+                                )
+                            }
+                        }
+                        IconButton(onClick = { onUrlChange("") }, modifier = Modifier.size(34.dp)) {
+                            Icon(Icons.Default.Clear, contentDescription = "Xóa", modifier = Modifier.size(18.dp))
+                        }
+                    }
+                } else if (urlInput.isNotEmpty()) {
                     IconButton(onClick = { onUrlChange("") }) {
                         Icon(Icons.Default.Clear, contentDescription = "Xóa")
                     }
@@ -970,6 +1075,30 @@ private fun DownloadTab(
                 }
             }
         )
+
+        // 2B. Direct YouTube & TikTok Search Panel (appears automatically when typing a keyword!)
+        AnimatedVisibility(
+            visible = isSearchQueryMode,
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically()
+        ) {
+            SearchResultsPanel(
+                searchSource = searchSource,
+                isSearching = isSearching,
+                results = searchResults,
+                errorMessage = searchError,
+                hasSearched = lastSearchedKey.isNotEmpty(),
+                onSelectSource = { newSrc ->
+                    searchSource = newSrc
+                    triggerSearch(newSrc)
+                },
+                onPickResult = { picked ->
+                    searchResults = emptyList()
+                    searchError = null
+                    onUrlChange(picked.videoUrl)
+                }
+            )
+        }
 
         // 3. Polished Media Preview Card (shown cleanly when a link is entered)
         AnimatedVisibility(
@@ -1338,6 +1467,216 @@ private fun DownloadTab(
                         fontWeight = FontWeight.Bold
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchResultsPanel(
+    searchSource: SearchSource,
+    isSearching: Boolean,
+    results: List<MediaSearchResult>,
+    errorMessage: String?,
+    hasSearched: Boolean,
+    onSelectSource: (SearchSource) -> Unit,
+    onPickResult: (MediaSearchResult) -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp)),
+        color = MaterialTheme.colorScheme.surface
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Tìm trên:",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.SemiBold
+                )
+                SearchSource.entries.forEach { src ->
+                    val selected = searchSource == src
+                    val brand = if (src == SearchSource.YOUTUBE) DetectedPlatform.YOUTUBE else DetectedPlatform.TIKTOK
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .border(
+                                width = if (selected) 1.5.dp else 1.dp,
+                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                shape = RoundedCornerShape(10.dp)
+                            )
+                            .clickable { onSelectSource(src) },
+                        color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f) else MaterialTheme.colorScheme.surfaceContainerLow
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OfficialPlatformIcon(platform = brand, size = 18.dp)
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = src.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (isSearching) {
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(CircleShape)
+                )
+            }
+
+            if (!hasSearched && !isSearching) {
+                Text(
+                    text = "Bấm nút Tìm hoặc chọn YouTube / TikTok để tìm nhanh bài hát hoặc video.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            errorMessage?.let { err ->
+                Text(
+                    text = err,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+
+            if (results.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    results.forEach { item ->
+                        SearchResultRow(
+                            item = item,
+                            onClick = { onPickResult(item) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchResultRow(
+    item: MediaSearchResult,
+    onClick: () -> Unit
+) {
+    val context = LocalContext.current
+    val thumb by produceState<Bitmap?>(initialValue = null, key1 = item.thumbnailUrl) {
+        val url = item.thumbnailUrl
+        if (!url.isNullOrBlank()) {
+            value = LinkPreviewFetcher.loadThumbnail(context, url, maxWidth = 320)
+        }
+    }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick),
+        color = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(96.dp)
+                    .height(58.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                contentAlignment = Alignment.Center
+            ) {
+                val bmp = thumb
+                if (bmp != null) {
+                    Image(
+                        bitmap = bmp.asImageBitmap(),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    OfficialPlatformIcon(
+                        platform = if (item.source == SearchSource.YOUTUBE) DetectedPlatform.YOUTUBE else DetectedPlatform.TIKTOK,
+                        size = 24.dp
+                    )
+                }
+                if (item.durationText.isNotBlank()) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(4.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(Color.Black.copy(alpha = 0.78f))
+                            .padding(horizontal = 4.dp, vertical = 1.dp)
+                    ) {
+                        Text(
+                            text = item.durationText,
+                            color = Color.White,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.width(10.dp))
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = item.author,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Spacer(Modifier.width(6.dp))
+
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = MaterialTheme.colorScheme.primaryContainer
+            ) {
+                Text(
+                    text = "Chọn",
+                    color = MaterialTheme.colorScheme.primary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                )
             }
         }
     }

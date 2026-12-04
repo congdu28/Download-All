@@ -114,7 +114,7 @@ fun RedesignedLibraryTab(
     onRequestDeleteItem: (DownloadedMediaItem) -> Unit
 ) {
     val context = LocalContext.current
-    val dateFormat = remember { SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()) }
+    val dateFormat = remember { SimpleDateFormat("dd/MM", Locale.getDefault()) }
     var selectedFilter by remember { mutableStateOf<SavedMediaKind?>(null) }
     var searchQuery by remember { mutableStateOf("") }
 
@@ -485,9 +485,9 @@ private fun LibraryMediaCard(
                     val metaInfo = if (item.kind == SavedMediaKind.IMAGE) {
                         "$sizeLabel • $dateLabel"
                     } else if (durationText.isNotEmpty()) {
-                        "$durationText • $sizeLabel"
+                        "$durationText • $sizeLabel • $dateLabel"
                     } else {
-                        sizeLabel
+                        "$sizeLabel • $dateLabel"
                     }
                     Text(
                         text = metaInfo,

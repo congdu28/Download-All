@@ -1,11 +1,14 @@
 package com.congdu.downloadall
 
 import android.Manifest
+import android.app.PictureInPictureParams
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.util.Rational
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -42,6 +45,10 @@ class MainActivity : ComponentActivity() {
         requestNeededPermissions()
         handleIncomingIntent(intent)
 
+        PipVideoBridge.onPipParamsChanged = { active, ratio ->
+            updateSystemPipParams(active, ratio)
+        }
+
         setContent {
             val themeMode by AppPreferences.themeMode.collectAsStateWithLifecycle()
             val useDarkTheme = when (themeMode) {
@@ -74,10 +81,55 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (PipVideoBridge.isVideoActive &&
+            packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+        ) {
+            runCatching {
+                val params = buildPipParams(PipVideoBridge.aspectRatio, autoEnter = true)
+                enterPictureInPictureMode(params)
+            }
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        PipVideoBridge.setSystemPipActive(isInPictureInPictureMode)
+    }
+
+    private fun updateSystemPipParams(active: Boolean, ratio: Rational) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+        ) {
+            runCatching {
+                setPictureInPictureParams(buildPipParams(ratio, autoEnter = active))
+            }
+        }
+    }
+
+    private fun buildPipParams(ratio: Rational, autoEnter: Boolean): PictureInPictureParams {
+        val builder = PictureInPictureParams.Builder()
+            .setAspectRatio(ratio)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.setAutoEnterEnabled(autoEnter)
+            builder.setSeamlessResizeEnabled(true)
+        }
+        return builder.build()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         handleIncomingIntent(intent)
+    }
+
+    override fun onDestroy() {
+        PipVideoBridge.onPipParamsChanged = null
+        super.onDestroy()
     }
 
     private fun handleIncomingIntent(intent: Intent?) {

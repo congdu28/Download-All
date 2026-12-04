@@ -76,9 +76,9 @@ jobs:
             - **`DownloadAll-${{ steps.release_tag.outputs.tag }}-arm64-v8a.apk`** *(Khuyên dùng)*: Nhẹ, tối ưu cho hầu hết điện thoại Android hiện đại (64-bit).
             - **`DownloadAll-${{ steps.release_tag.outputs.tag }}-armeabi-v7a.apk`**: Dành cho điện thoại Android đời cũ (32-bit).
 
-            ### Các nâng cấp nổi bật ở bản ${{ steps.release_tag.outputs.tag }}
-            - **Chọn giao diện Sáng / Tối / Theo hệ thống:** Bật đổi tức thì ngay trong **Cài đặt → Giao diện hiển thị** (đồng bộ cả màu thanh trạng thái).
-            - **Gắn tag nhãn chất lượng thực tế trên từng tệp trong Thư viện:** Hiển thị chính xác độ phân giải Video (`4K`, `2K`, `1080p`, `720p`...), bitrate Nhạc (`320k`, `256k`, `160k`, `128k`...) và chất lượng Ảnh (`4K`, `2K`, `Full HD`, `HD`).
-            - **Nâng chất lượng nghe nhạc thực chất:** Ưu tiên luồng **Opus ~160kbps / 256kbps** gốc của YouTube + bổ sung nút **Hi-Fi Boost** (`BassBoost` + `LoudnessEnhancer` phần cứng Android) ngay trong Trình phát Nhạc giúp nhạc 128kbps nghe đầy đặn và sáng rõ hơn.
-            - **Tối ưu tiếp dung lượng APK:** Lọc bỏ toàn bộ gói ngôn ngữ thừa (`vi`, `en` only).
+            ### Các tính năng mới nổi bật ở bản ${{ steps.release_tag.outputs.tag }}
+            - **Tìm kiếm trực tiếp tên bài hát / video từ YouTube & TikTok:** Gõ thẳng tên bài hát hoặc video vào ô nhập ở màn hình chính, chọn nguồn **YouTube** hoặc **TikTok**, xem danh sách kết quả kèm thumbnail & thời lượng rồi chạm chọn để tải Video / Nhạc / Ảnh ngay!
+            - **System Picture-in-Picture (PiP hệ thống) khi thoát ra màn hình chính:** Khi đang phát video mà bấm Home hoặc chuyển sang app khác, Android tự thu video thành cửa sổ PiP hệ thống nổi trên toàn điện thoại.
+            - **Đồng bộ giao diện Sáng cho Trình phát Nhạc & Mini Player:** Nền kính mờ sáng pastel dịu mắt khi chọn chế độ Sáng.
+            - **Hiển thị đầy đủ Thời lượng + Dung lượng + Ngày tải (`dd/MM`)** kèm tag chất lượng (`1080p`, `160k`, `128k`...) trong danh sách Đã tải.
           files: release-apks/*.apk
