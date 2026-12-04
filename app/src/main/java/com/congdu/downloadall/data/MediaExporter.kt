@@ -7,6 +7,7 @@ import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
@@ -26,6 +27,7 @@ object MediaExporter {
         stagingDir: File,
         preferredMediaType: MediaType
     ): List<String> {
+        val storage = AppPreferences.getStorageSettings(context)
         val exportedNames = mutableListOf<String>()
         val files = stagingDir.listFiles()
             ?.filter { file ->
@@ -51,10 +53,17 @@ object MediaExporter {
                     SavedMediaKind.VIDEO -> "video/mp4"
                 }
 
-            val savedName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                saveToMediaStoreQ(context, file, kind, mimeType)
-            } else {
-                saveToLegacyPublicDir(context, file, kind, mimeType)
+            var savedName: String? = null
+            if (storage.mode == StorageMode.CUSTOM && storage.customTreeUri != null) {
+                savedName = saveToCustomTree(context, storage.customTreeUri, file, mimeType)
+            }
+
+            if (savedName == null) {
+                savedName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    saveToMediaStoreQ(context, file, kind, mimeType)
+                } else {
+                    saveToLegacyPublicDir(context, file, kind, mimeType)
+                }
             }
 
             if (savedName != null) {
@@ -63,6 +72,33 @@ object MediaExporter {
         }
         return exportedNames
     }
+
+    private fun saveToCustomTree(
+        context: Context,
+        treeUri: Uri,
+        sourceFile: File,
+        mimeType: String
+    ): String? = runCatching {
+        val resolver = context.contentResolver
+        val parentDocUri = DocumentsContract.buildDocumentUriUsingTree(
+            treeUri,
+            DocumentsContract.getTreeDocumentId(treeUri)
+        )
+        val createdUri = DocumentsContract.createDocument(
+            resolver,
+            parentDocUri,
+            mimeType,
+            sourceFile.name
+        ) ?: return null
+
+        resolver.openOutputStream(createdUri)?.use { out ->
+            sourceFile.inputStream().use { input ->
+                input.copyTo(out)
+            }
+        } ?: return null
+
+        sourceFile.name
+    }.getOrNull()
 
     private fun saveToMediaStoreQ(
         context: Context,
@@ -146,8 +182,76 @@ object MediaExporter {
             items += loadLegacyDir(context, SavedMediaKind.AUDIO)
             items += loadLegacyDir(context, SavedMediaKind.IMAGE)
         }
-        return items.sortedByDescending { it.dateAddedSeconds }
+
+        val storage = AppPreferences.getStorageSettings(context)
+        if (storage.customTreeUri != null) {
+            items += queryCustomTree(context, storage.customTreeUri)
+        }
+
+        return items
+            .distinctBy { "${it.displayName}_${it.sizeBytes}" }
+            .sortedByDescending { it.dateAddedSeconds }
     }
+
+    private fun queryCustomTree(context: Context, treeUri: Uri): List<DownloadedMediaItem> = runCatching {
+        val result = mutableListOf<DownloadedMediaItem>()
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(
+            treeUri,
+            DocumentsContract.getTreeDocumentId(treeUri)
+        )
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+            DocumentsContract.Document.COLUMN_SIZE,
+            DocumentsContract.Document.COLUMN_LAST_MODIFIED
+        )
+
+        context.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+            val idCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+            val nameCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+            val mimeCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+            val sizeCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
+            val modCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+
+            while (cursor.moveToNext()) {
+                val docId = if (idCol >= 0) cursor.getString(idCol) else continue
+                val name = if (nameCol >= 0) cursor.getString(nameCol) ?: "Media" else "Media"
+                val mime = if (mimeCol >= 0) cursor.getString(mimeCol) ?: "" else ""
+                if (mime == DocumentsContract.Document.MIME_TYPE_DIR) continue
+
+                val ext = name.substringAfterLast('.', "").lowercase()
+                val kind = when {
+                    mime.startsWith("image/") || ext in imageExtensions -> SavedMediaKind.IMAGE
+                    mime.startsWith("audio/") || ext in audioExtensions -> SavedMediaKind.AUDIO
+                    mime.startsWith("video/") || ext in videoExtensions -> SavedMediaKind.VIDEO
+                    else -> continue
+                }
+
+                val size = if (sizeCol >= 0) cursor.getLong(sizeCol) else 0L
+                val lastModSec = if (modCol >= 0) cursor.getLong(modCol) / 1000L else 0L
+                val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+
+                result.add(
+                    DownloadedMediaItem(
+                        uri = docUri,
+                        displayName = name,
+                        sizeBytes = size,
+                        dateAddedSeconds = lastModSec,
+                        kind = kind,
+                        mimeType = mime.ifBlank {
+                            when (kind) {
+                                SavedMediaKind.IMAGE -> "image/*"
+                                SavedMediaKind.AUDIO -> "audio/*"
+                                SavedMediaKind.VIDEO -> "video/*"
+                            }
+                        }
+                    )
+                )
+            }
+        }
+        result
+    }.getOrDefault(emptyList())
 
     private fun queryMediaStore(
         context: Context,
@@ -247,7 +351,11 @@ object MediaExporter {
 
     fun deleteItem(context: Context, item: DownloadedMediaItem): Boolean {
         return runCatching {
-            context.contentResolver.delete(item.uri, null, null) > 0
+            if (DocumentsContract.isDocumentUri(context, item.uri)) {
+                DocumentsContract.deleteDocument(context.contentResolver, item.uri)
+            } else {
+                context.contentResolver.delete(item.uri, null, null) > 0
+            }
         }.getOrDefault(false)
     }
 }

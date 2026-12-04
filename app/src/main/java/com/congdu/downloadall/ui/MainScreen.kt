@@ -3,12 +3,15 @@ package com.congdu.downloadall.ui
 import android.content.Intent
 import android.text.format.Formatter
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -20,6 +23,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -79,6 +83,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -89,7 +95,9 @@ import com.congdu.downloadall.BuildConfig
 import com.congdu.downloadall.DownloadAllApp
 import com.congdu.downloadall.EngineState
 import com.congdu.downloadall.MainActivity
+import com.congdu.downloadall.SharedLinkEvent
 import com.congdu.downloadall.data.ApkInstallOutcome
+import com.congdu.downloadall.data.AppPreferences
 import com.congdu.downloadall.data.AppReleaseInfo
 import com.congdu.downloadall.data.AppUpdateResult
 import com.congdu.downloadall.data.AppUpdater
@@ -99,9 +107,13 @@ import com.congdu.downloadall.data.CookieStorage
 import com.congdu.downloadall.data.DownloadRequestConfig
 import com.congdu.downloadall.data.DownloadTaskState
 import com.congdu.downloadall.data.DownloadedMediaItem
+import com.congdu.downloadall.data.LinkPreviewFetcher
+import com.congdu.downloadall.data.LinkPreviewInfo
 import com.congdu.downloadall.data.MediaExporter
 import com.congdu.downloadall.data.MediaType
 import com.congdu.downloadall.data.SavedMediaKind
+import com.congdu.downloadall.data.StorageMode
+import com.congdu.downloadall.data.StorageSettings
 import com.congdu.downloadall.data.VideoQuality
 import com.congdu.downloadall.service.DownloadService
 import com.congdu.downloadall.service.DownloadStateHolder
@@ -113,6 +125,7 @@ import com.congdu.downloadall.ui.theme.BrandPink
 import com.congdu.downloadall.ui.theme.BrandViolet
 import com.yausername.youtubedl_android.YoutubeDL
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
@@ -122,20 +135,25 @@ import java.util.Locale
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainScreen(
-    incomingUrl: String?,
-    onConsumeIncomingUrl: () -> Unit
+    incomingEvent: SharedLinkEvent?,
+    onConsumeIncomingEvent: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var urlInput by remember { mutableStateOf("") }
+    var wasFromExternalShare by remember { mutableStateOf(false) }
     var mediaType by remember { mutableStateOf(MediaType.VIDEO) }
     var videoQuality by remember { mutableStateOf(VideoQuality.BEST) }
     var audioFormat by remember { mutableStateOf(AudioFormat.MP3) }
     var downloadPlaylist by remember { mutableStateOf(false) }
     var fastMode by remember { mutableStateOf(true) }
     var useCookies by remember { mutableStateOf(true) }
+
+    // Link preview state
+    var linkPreview by remember { mutableStateOf<LinkPreviewInfo?>(null) }
+    var isLoadingPreview by remember { mutableStateOf(false) }
 
     val engineState by DownloadAllApp.engineState.collectAsStateWithLifecycle()
     val downloadState by DownloadStateHolder.state.collectAsStateWithLifecycle()
@@ -144,6 +162,7 @@ fun MainScreen(
     var libraryItems by remember { mutableStateOf<List<DownloadedMediaItem>>(emptyList()) }
     var itemPendingDelete by remember { mutableStateOf<DownloadedMediaItem?>(null) }
 
+    var storageSettings by remember { mutableStateOf(AppPreferences.getStorageSettings(context)) }
     var savedCookieDomains by remember { mutableStateOf(CookieStorage.getSavedDomains(context)) }
     var activeCookiePlatform by remember { mutableStateOf<CookiePlatform?>(null) }
 
@@ -154,6 +173,23 @@ fun MainScreen(
     var isDownloadingApk by remember { mutableStateOf(false) }
     var apkDownloadProgress by remember { mutableFloatStateOf(0f) }
 
+    // SAF Folder picker launcher
+    val folderPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri ->
+        if (treeUri != null) {
+            runCatching {
+                val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                context.contentResolver.takePersistableUriPermission(treeUri, flags)
+            }
+            storageSettings = AppPreferences.setCustomFolder(context, treeUri)
+            Toast.makeText(context, "Đã chọn: ${storageSettings.customDisplayPath}", Toast.LENGTH_SHORT).show()
+            scope.launch {
+                libraryItems = withContext(Dispatchers.IO) { MediaExporter.loadDownloadedItems(context) }
+            }
+        }
+    }
+
     // Silent auto-check on startup
     LaunchedEffect(Unit) {
         val result = AppUpdater.checkForUpdate()
@@ -162,12 +198,31 @@ fun MainScreen(
         }
     }
 
-    LaunchedEffect(incomingUrl) {
-        if (!incomingUrl.isNullOrBlank()) {
-            urlInput = incomingUrl
+    // Consume external Share Sheet intent
+    LaunchedEffect(incomingEvent?.id) {
+        if (incomingEvent != null && incomingEvent.url.isNotBlank()) {
+            urlInput = incomingEvent.url
+            wasFromExternalShare = incomingEvent.fromExternalShare
             selectedTab = 0
-            onConsumeIncomingUrl()
+            onConsumeIncomingEvent()
         }
+    }
+
+    // Debounced auto-preview fetcher (source + title + thumbnail)
+    LaunchedEffect(urlInput) {
+        val cleaned = MainActivity.extractFirstUrl(urlInput)
+        if (!cleaned.startsWith("http://") && !cleaned.startsWith("https://")) {
+            linkPreview = null
+            isLoadingPreview = false
+            return@LaunchedEffect
+        }
+        if (linkPreview?.url == cleaned) return@LaunchedEffect
+
+        isLoadingPreview = true
+        delay(350)
+        val fetched = LinkPreviewFetcher.fetchPreview(context, cleaned)
+        linkPreview = fetched
+        isLoadingPreview = false
     }
 
     LaunchedEffect(selectedTab, libraryRefreshSignal) {
@@ -254,210 +309,232 @@ fun MainScreen(
 
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        AppLogoBadge(modifier = Modifier.size(38.dp))
-                        Spacer(Modifier.width(12.dp))
-                        Column {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("Download All", fontWeight = FontWeight.ExtraBold)
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = "v${BuildConfig.VERSION_NAME}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                val (dotColor, statusText) = when (val st = engineState) {
-                                    is EngineState.Initializing -> Color(0xFFF59E0B) to "Đang khởi tạo..."
-                                    is EngineState.Ready -> BrandEmerald to "yt-dlp ${st.ytDlpVersion}"
-                                    is EngineState.Error -> MaterialTheme.colorScheme.error to "Lỗi khởi tạo"
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            AppLogoBadge(modifier = Modifier.size(38.dp))
+                            Spacer(Modifier.width(12.dp))
+                            Column {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Download All", fontWeight = FontWeight.ExtraBold)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = "v${BuildConfig.VERSION_NAME}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
                                 }
-                                Box(
-                                    modifier = Modifier
-                                        .size(7.dp)
-                                        .clip(CircleShape)
-                                        .background(dotColor)
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = statusText,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    val (dotColor, statusText) = when (val st = engineState) {
+                                        is EngineState.Initializing -> Color(0xFFF59E0B) to "Đang khởi tạo..."
+                                        is EngineState.Ready -> BrandEmerald to "yt-dlp ${st.ytDlpVersion}"
+                                        is EngineState.Error -> MaterialTheme.colorScheme.error to "Lỗi khởi tạo"
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(7.dp)
+                                            .clip(CircleShape)
+                                            .background(dotColor)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = statusText,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
                     }
+                )
+            },
+            bottomBar = {
+                NavigationBar {
+                    NavigationBarItem(
+                        selected = selectedTab == 0,
+                        onClick = { selectedTab = 0 },
+                        icon = { Icon(AppVectorIcons.Download, contentDescription = null) },
+                        label = { Text("Tải về") }
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == 1,
+                        onClick = { selectedTab = 1 },
+                        icon = { Icon(AppVectorIcons.Folder, contentDescription = null) },
+                        label = { Text("Đã tải (${libraryItems.size})") }
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == 2,
+                        onClick = { selectedTab = 2 },
+                        icon = { Icon(Icons.Default.Settings, contentDescription = null) },
+                        label = { Text(if (availableRelease != null) "Cài đặt •" else "Cài đặt") }
+                    )
                 }
-            )
-        },
-        bottomBar = {
-            NavigationBar {
-                NavigationBarItem(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    icon = { Icon(AppVectorIcons.Download, contentDescription = null) },
-                    label = { Text("Tải về") }
-                )
-                NavigationBarItem(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    icon = { Icon(AppVectorIcons.Folder, contentDescription = null) },
-                    label = { Text("Đã tải (${libraryItems.size})") }
-                )
-                NavigationBarItem(
-                    selected = selectedTab == 2,
-                    onClick = { selectedTab = 2 },
-                    icon = { Icon(Icons.Default.Settings, contentDescription = null) },
-                    label = { Text(if (availableRelease != null) "Cài đặt •" else "Cài đặt") }
-                )
             }
-        }
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-        ) {
-            // Live update banner when a newer GitHub Release is available
-            AnimatedVisibility(
-                visible = availableRelease != null && selectedTab != 2,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically()
+        ) { padding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
             ) {
-                availableRelease?.let { rel ->
-                    UpdateBanner(
-                        release = rel,
-                        isDownloading = isDownloadingApk,
-                        progress = apkDownloadProgress,
-                        onUpdateClick = { triggerApkInstall(rel) }
-                    )
+                AnimatedVisibility(
+                    visible = availableRelease != null && selectedTab != 2,
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically()
+                ) {
+                    availableRelease?.let { rel ->
+                        UpdateBanner(
+                            release = rel,
+                            isDownloading = isDownloadingApk,
+                            progress = apkDownloadProgress,
+                            onUpdateClick = { triggerApkInstall(rel) }
+                        )
+                    }
                 }
-            }
 
-            Box(modifier = Modifier.weight(1f)) {
-                when (selectedTab) {
-                    0 -> DownloadTab(
-                        urlInput = urlInput,
-                        onUrlChange = { urlInput = it },
-                        mediaType = mediaType,
-                        onMediaTypeChange = { mediaType = it },
-                        videoQuality = videoQuality,
-                        onVideoQualityChange = { videoQuality = it },
-                        audioFormat = audioFormat,
-                        onAudioFormatChange = { audioFormat = it },
-                        downloadPlaylist = downloadPlaylist,
-                        onDownloadPlaylistChange = { downloadPlaylist = it },
-                        fastMode = fastMode,
-                        onFastModeChange = { fastMode = it },
-                        useCookies = useCookies,
-                        onUseCookiesChange = { useCookies = it },
-                        hasCookies = savedCookieDomains.isNotEmpty(),
-                        engineState = engineState,
-                        downloadState = downloadState,
-                        onStartDownload = {
-                            val cleaned = MainActivity.extractFirstUrl(urlInput)
-                            if (cleaned.isBlank() || (!cleaned.startsWith("http://") && !cleaned.startsWith("https://"))) {
-                                Toast.makeText(context, "Vui lòng dán liên kết hợp lệ (http/https)", Toast.LENGTH_SHORT).show()
-                            } else {
-                                urlInput = cleaned
-                                DownloadService.start(
-                                    context,
-                                    DownloadRequestConfig(
-                                        url = cleaned,
-                                        mediaType = mediaType,
-                                        videoQuality = videoQuality,
-                                        audioFormat = audioFormat,
-                                        downloadPlaylist = downloadPlaylist,
-                                        useAria2c = fastMode,
-                                        useCookies = useCookies
+                Box(modifier = Modifier.weight(1f)) {
+                    when (selectedTab) {
+                        0 -> DownloadTab(
+                            urlInput = urlInput,
+                            onUrlChange = {
+                                urlInput = it
+                                if (it.isBlank()) wasFromExternalShare = false
+                            },
+                            wasFromExternalShare = wasFromExternalShare,
+                            linkPreview = linkPreview,
+                            isLoadingPreview = isLoadingPreview,
+                            mediaType = mediaType,
+                            onMediaTypeChange = { mediaType = it },
+                            videoQuality = videoQuality,
+                            onVideoQualityChange = { videoQuality = it },
+                            audioFormat = audioFormat,
+                            onAudioFormatChange = { audioFormat = it },
+                            downloadPlaylist = downloadPlaylist,
+                            onDownloadPlaylistChange = { downloadPlaylist = it },
+                            fastMode = fastMode,
+                            onFastModeChange = { fastMode = it },
+                            useCookies = useCookies,
+                            onUseCookiesChange = { useCookies = it },
+                            hasCookies = savedCookieDomains.isNotEmpty(),
+                            storageSettings = storageSettings,
+                            engineState = engineState,
+                            downloadState = downloadState,
+                            onStartDownload = {
+                                val cleaned = MainActivity.extractFirstUrl(urlInput)
+                                if (cleaned.isBlank() || (!cleaned.startsWith("http://") && !cleaned.startsWith("https://"))) {
+                                    Toast.makeText(context, "Vui lòng dán liên kết hợp lệ (http/https)", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    urlInput = cleaned
+                                    DownloadService.start(
+                                        context,
+                                        DownloadRequestConfig(
+                                            url = cleaned,
+                                            mediaType = mediaType,
+                                            videoQuality = videoQuality,
+                                            audioFormat = audioFormat,
+                                            downloadPlaylist = downloadPlaylist,
+                                            useAria2c = fastMode,
+                                            useCookies = useCookies
+                                        )
                                     )
-                                )
+                                }
+                            },
+                            onCancelDownload = { DownloadService.cancel(context) },
+                            onOpenLibrary = { selectedTab = 1 },
+                            onRetryEngineInit = {
+                                (context.applicationContext as? DownloadAllApp)?.initEngineAsync(context.applicationContext)
                             }
-                        },
-                        onCancelDownload = { DownloadService.cancel(context) },
-                        onOpenLibrary = { selectedTab = 1 },
-                        onRetryEngineInit = {
-                            (context.applicationContext as? DownloadAllApp)?.initEngineAsync(context.applicationContext)
-                        }
-                    )
+                        )
 
-                    1 -> LibraryTab(
-                        items = libraryItems,
-                        onRefresh = {
-                            scope.launch {
-                                libraryItems = withContext(Dispatchers.IO) {
-                                    MediaExporter.loadDownloadedItems(context)
+                        1 -> LibraryTab(
+                            items = libraryItems,
+                            storageSettings = storageSettings,
+                            onRefresh = {
+                                scope.launch {
+                                    libraryItems = withContext(Dispatchers.IO) {
+                                        MediaExporter.loadDownloadedItems(context)
+                                    }
                                 }
-                            }
-                        },
-                        onOpenItem = { item ->
-                            val intent = Intent(Intent.ACTION_VIEW).apply {
-                                setDataAndType(item.uri, item.mimeType)
-                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                            }
-                            runCatching { context.startActivity(Intent.createChooser(intent, "Mở bằng")) }
-                                .onFailure {
-                                    Toast.makeText(context, "Không tìm thấy ứng dụng để mở tệp này", Toast.LENGTH_SHORT).show()
+                            },
+                            onOpenItem = { item ->
+                                val intent = Intent(Intent.ACTION_VIEW).apply {
+                                    setDataAndType(item.uri, item.mimeType)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                 }
-                        },
-                        onShareItem = { item ->
-                            val intent = Intent(Intent.ACTION_SEND).apply {
-                                type = item.mimeType
-                                putExtra(Intent.EXTRA_STREAM, item.uri)
-                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                            }
-                            context.startActivity(Intent.createChooser(intent, "Chia sẻ tệp"))
-                        },
-                        onRequestDeleteItem = { item -> itemPendingDelete = item }
-                    )
+                                runCatching { context.startActivity(Intent.createChooser(intent, "Mở bằng")) }
+                                    .onFailure {
+                                        Toast.makeText(context, "Không tìm thấy ứng dụng để mở tệp này", Toast.LENGTH_SHORT).show()
+                                    }
+                            },
+                            onShareItem = { item ->
+                                val intent = Intent(Intent.ACTION_SEND).apply {
+                                    type = item.mimeType
+                                    putExtra(Intent.EXTRA_STREAM, item.uri)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                context.startActivity(Intent.createChooser(intent, "Chia sẻ tệp"))
+                            },
+                            onRequestDeleteItem = { item -> itemPendingDelete = item }
+                        )
 
-                    2 -> SettingsTab(
-                        engineState = engineState,
-                        savedDomains = savedCookieDomains,
-                        availableRelease = availableRelease,
-                        isCheckingAppUpdate = isCheckingAppUpdate,
-                        appUpdateMessage = appUpdateMessage,
-                        isDownloadingApk = isDownloadingApk,
-                        apkDownloadProgress = apkDownloadProgress,
-                        onCheckAppUpdate = {
-                            isCheckingAppUpdate = true
-                            appUpdateMessage = "Đang kiểm tra GitHub Releases..."
-                            scope.launch {
-                                when (val res = AppUpdater.checkForUpdate()) {
-                                    is AppUpdateResult.UpdateAvailable -> {
-                                        availableRelease = res.release
-                                        appUpdateMessage = "Có bản mới ${res.release.tagName} (${Formatter.formatShortFileSize(context, res.release.apkSizeBytes)})"
+                        2 -> SettingsTab(
+                            engineState = engineState,
+                            storageSettings = storageSettings,
+                            onSelectAutoStorage = {
+                                AppPreferences.setAutoStorage(context)
+                                storageSettings = AppPreferences.getStorageSettings(context)
+                                Toast.makeText(context, "Đã chuyển sang lưu tự động theo loại tệp", Toast.LENGTH_SHORT).show()
+                            },
+                            onPickCustomFolder = {
+                                runCatching { folderPickerLauncher.launch(null) }
+                                    .onFailure {
+                                        Toast.makeText(context, "Không thể mở trình chọn thư mục", Toast.LENGTH_SHORT).show()
                                     }
-                                    is AppUpdateResult.UpToDate -> {
-                                        availableRelease = null
-                                        appUpdateMessage = "Bạn đang dùng phiên bản mới nhất (v${res.currentVersion})"
+                            },
+                            savedDomains = savedCookieDomains,
+                            availableRelease = availableRelease,
+                            isCheckingAppUpdate = isCheckingAppUpdate,
+                            appUpdateMessage = appUpdateMessage,
+                            isDownloadingApk = isDownloadingApk,
+                            apkDownloadProgress = apkDownloadProgress,
+                            onCheckAppUpdate = {
+                                isCheckingAppUpdate = true
+                                appUpdateMessage = "Đang kiểm tra GitHub Releases..."
+                                scope.launch {
+                                    when (val res = AppUpdater.checkForUpdate()) {
+                                        is AppUpdateResult.UpdateAvailable -> {
+                                            availableRelease = res.release
+                                            val sizeLabel = if (res.release.apkSizeBytes > 0L) {
+                                                " (${Formatter.formatShortFileSize(context, res.release.apkSizeBytes)})"
+                                            } else ""
+                                            appUpdateMessage = "Có bản mới ${res.release.tagName}$sizeLabel"
+                                        }
+                                        is AppUpdateResult.UpToDate -> {
+                                            availableRelease = null
+                                            appUpdateMessage = "Bạn đang dùng phiên bản mới nhất (v${res.currentVersion})"
+                                        }
+                                        is AppUpdateResult.Error -> {
+                                            appUpdateMessage = res.message
+                                        }
                                     }
-                                    is AppUpdateResult.Error -> {
-                                        appUpdateMessage = res.message
-                                    }
+                                    isCheckingAppUpdate = false
                                 }
-                                isCheckingAppUpdate = false
+                            },
+                            onDownloadAppUpdate = { release -> triggerApkInstall(release) },
+                            onOpenCookieLogin = { activeCookiePlatform = it },
+                            onClearCookies = {
+                                CookieStorage.clearCookies(context)
+                                savedCookieDomains = emptyList()
+                                Toast.makeText(context, "Đã xóa toàn bộ Cookie", Toast.LENGTH_SHORT).show()
                             }
-                        },
-                        onDownloadAppUpdate = { release -> triggerApkInstall(release) },
-                        onOpenCookieLogin = { activeCookiePlatform = it },
-                        onClearCookies = {
-                            CookieStorage.clearCookies(context)
-                            savedCookieDomains = emptyList()
-                            Toast.makeText(context, "Đã xóa toàn bộ Cookie", Toast.LENGTH_SHORT).show()
-                        }
-                    )
+                        )
+                    }
                 }
             }
         }
-        }
 
-        // Full-screen in-Activity WebView overlay for Cookie Login (fixes blank white screen bug)
+        // Full-screen in-Activity WebView overlay for Cookie Login
         activeCookiePlatform?.let { platform ->
             CookieLoginOverlay(
                 platform = platform,
@@ -499,30 +576,27 @@ private fun UpdateBanner(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                    Icon(
-                        imageVector = AppVectorIcons.Update,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(20.dp)
+                Icon(
+                    imageVector = AppVectorIcons.Update,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Có bản cập nhật mới ${release.tagName}",
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
                     )
-                    Spacer(Modifier.width(10.dp))
-                    Column {
-                        Text(
-                            text = "Có bản cập nhật mới ${release.tagName}",
-                            color = Color.White,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = if (isDownloading) "Đang tải APK (${(progress * 100).toInt()}%)..." else "Bấm để tải và cài đặt ngay",
-                            color = Color.White.copy(alpha = 0.9f),
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
+                    Text(
+                        text = if (isDownloading) "Đang tải APK (${(progress * 100).toInt()}%)..." else "Bấm để tải và cài đặt ngay",
+                        color = Color.White.copy(alpha = 0.9f),
+                        style = MaterialTheme.typography.bodySmall
+                    )
                 }
             }
             if (isDownloading) {
@@ -545,6 +619,9 @@ private fun UpdateBanner(
 private fun DownloadTab(
     urlInput: String,
     onUrlChange: (String) -> Unit,
+    wasFromExternalShare: Boolean,
+    linkPreview: LinkPreviewInfo?,
+    isLoadingPreview: Boolean,
     mediaType: MediaType,
     onMediaTypeChange: (MediaType) -> Unit,
     videoQuality: VideoQuality,
@@ -558,6 +635,7 @@ private fun DownloadTab(
     useCookies: Boolean,
     onUseCookiesChange: (Boolean) -> Unit,
     hasCookies: Boolean,
+    storageSettings: StorageSettings,
     engineState: EngineState,
     downloadState: DownloadTaskState,
     onStartDownload: () -> Unit,
@@ -569,6 +647,10 @@ private fun DownloadTab(
     val isRunning = downloadState is DownloadTaskState.Running
     val isEngineReady = engineState is EngineState.Ready
     val detectedPlatform = remember(urlInput) { DetectedPlatform.detectFromUrl(urlInput) }
+    val hasValidUrl = remember(urlInput) {
+        val c = MainActivity.extractFirstUrl(urlInput)
+        c.startsWith("http://") || c.startsWith("https://")
+    }
 
     Column(
         modifier = Modifier
@@ -577,7 +659,7 @@ private fun DownloadTab(
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Colorful supported platform icons strip (highlights detected platform!)
+        // Colorful supported platform icons strip
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -601,28 +683,11 @@ private fun DownloadTab(
                 modifier = Modifier.padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = if (detectedPlatform != null) {
-                            "Đã nhận diện: ${detectedPlatform.displayName}"
-                        } else {
-                            "Dán liên kết hoặc Chia sẻ từ app khác"
-                        },
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (detectedPlatform != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-
                 OutlinedTextField(
                     value = urlInput,
                     onValueChange = onUrlChange,
                     modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text("https://youtube.com/... hoặc TikTok, FB, IG, X") },
+                    placeholder = { Text("Dán link YouTube, TikTok, FB, IG, X, Threads...") },
                     maxLines = 3,
                     shape = RoundedCornerShape(14.dp),
                     trailingIcon = {
@@ -642,6 +707,21 @@ private fun DownloadTab(
                         }
                     }
                 )
+
+                // Rich Link Preview Card (Source App Badge + Thumbnail + Title)
+                AnimatedVisibility(
+                    visible = hasValidUrl,
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically()
+                ) {
+                    LinkPreviewCard(
+                        detectedPlatform = detectedPlatform,
+                        sourceLabel = linkPreview?.sourceName ?: LinkPreviewFetcher.detectSourceLabel(urlInput),
+                        wasFromExternalShare = wasFromExternalShare,
+                        preview = linkPreview,
+                        isLoading = isLoadingPreview
+                    )
+                }
 
                 // Segmented Mode Toggle (Video vs Music vs Image)
                 Row(
@@ -698,11 +778,16 @@ private fun DownloadTab(
                                 )
                             }
                         }
+                        Text(
+                            text = "FLAC / WAV xuất âm thanh không nén Lossless. MP3 320k & M4A nhỏ gọn hơn.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
 
                     MediaType.IMAGE -> {
                         Text(
-                            text = "Hỗ trợ tải ảnh trực tiếp, bài nhiều ảnh trên X, TikTok Photo, Instagram, Threads, Facebook & ảnh bìa YouTube (lưu vào Pictures/DownloadAll).",
+                            text = "Hỗ trợ tải ảnh trực tiếp, bài nhiều ảnh trên X, TikTok Photo, Instagram, Threads, Facebook & ảnh bìa YouTube.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -788,7 +873,7 @@ private fun DownloadTab(
             }
         }
 
-        // Engine error recovery card (if yt-dlp failed to unpack)
+        // Engine error recovery card
         if (engineState is EngineState.Error) {
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -840,6 +925,121 @@ private fun DownloadTab(
                     checked = downloadPlaylist,
                     onCheckedChange = onDownloadPlaylistChange
                 )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = AppVectorIcons.Folder,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    val saveDesc = if (storageSettings.mode == StorageMode.CUSTOM && !storageSettings.customDisplayPath.isNullOrBlank()) {
+                        "Lưu tại: ${storageSettings.customDisplayPath}"
+                    } else {
+                        "Lưu tự động: Movies / Music / Pictures → DownloadAll"
+                    }
+                    Text(
+                        text = saveDesc,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LinkPreviewCard(
+    detectedPlatform: DetectedPlatform?,
+    sourceLabel: String,
+    wasFromExternalShare: Boolean,
+    preview: LinkPreviewInfo?,
+    isLoading: Boolean
+) {
+    val badgeColors = detectedPlatform?.colors ?: listOf(BrandBlue, BrandViolet)
+    val badgeChar = detectedPlatform?.badgeText ?: "🌐"
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+    ) {
+        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Prominent Source App Pill
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(Brush.horizontalGradient(badgeColors))
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(text = badgeChar, color = Color.White, fontWeight = FontWeight.ExtraBold)
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (wasFromExternalShare) "Chia sẻ từ $sourceLabel" else "Nguồn: $sourceLabel",
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                if (isLoading) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                }
+            }
+
+            // Thumbnail + Title Row
+            val thumbBitmap = preview?.thumbnail
+            if (thumbBitmap != null || !preview?.title.isNullOrBlank()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (thumbBitmap != null) {
+                        Image(
+                            bitmap = thumbBitmap.asImageBitmap(),
+                            contentDescription = "Ảnh xem trước",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .width(104.dp)
+                                .aspectRatio(16f / 10f)
+                                .clip(RoundedCornerShape(10.dp))
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = preview?.title ?: "Đã sẵn sàng tải từ $sourceLabel",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        preview?.author?.takeIf { it.isNotBlank() }?.let { author ->
+                            Text(
+                                text = author,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -1054,6 +1254,7 @@ private fun DownloadStatusCard(
 @Composable
 private fun LibraryTab(
     items: List<DownloadedMediaItem>,
+    storageSettings: StorageSettings,
     onRefresh: () -> Unit,
     onOpenItem: (DownloadedMediaItem) -> Unit,
     onShareItem: (DownloadedMediaItem) -> Unit,
@@ -1075,12 +1276,19 @@ private fun LibraryTab(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text("Thư viện (${filteredItems.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                val folderSubtitle = if (storageSettings.mode == StorageMode.CUSTOM && !storageSettings.customDisplayPath.isNullOrBlank()) {
+                    storageSettings.customDisplayPath
+                } else {
+                    "Movies / Music / Pictures → DownloadAll"
+                }
                 Text(
-                    "Movies / Music / Pictures → DownloadAll",
+                    folderSubtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             IconButton(onClick = onRefresh) {
@@ -1210,6 +1418,9 @@ private fun LibraryTab(
 @Composable
 private fun SettingsTab(
     engineState: EngineState,
+    storageSettings: StorageSettings,
+    onSelectAutoStorage: () -> Unit,
+    onPickCustomFolder: () -> Unit,
     savedDomains: List<String>,
     availableRelease: AppReleaseInfo?,
     isCheckingAppUpdate: Boolean,
@@ -1233,7 +1444,54 @@ private fun SettingsTab(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. In-app GitHub Release Updater Card
+        // 1. Download Folder Storage Card
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(AppVectorIcons.Folder, contentDescription = null, tint = BrandEmerald)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Nơi lưu tệp tải về", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = storageSettings.mode == StorageMode.AUTO,
+                        onClick = onSelectAutoStorage,
+                        label = { Text("Tự động (Mặc định)") }
+                    )
+                    FilterChip(
+                        selected = storageSettings.mode == StorageMode.CUSTOM,
+                        onClick = onPickCustomFolder,
+                        label = { Text("Thư mục tùy chọn") }
+                    )
+                }
+
+                val currentPathText = if (storageSettings.mode == StorageMode.CUSTOM && !storageSettings.customDisplayPath.isNullOrBlank()) {
+                    "Đang lưu tại: ${storageSettings.customDisplayPath}"
+                } else {
+                    "Tự động phân loại:\n• Video → Movies/DownloadAll\n• Nhạc → Music/DownloadAll\n• Ảnh → Pictures/DownloadAll"
+                }
+                Text(
+                    text = currentPathText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                OutlinedButton(onClick = onPickCustomFolder) {
+                    Text(
+                        if (storageSettings.mode == StorageMode.CUSTOM) "Đổi thư mục lưu..." else "Chọn thư mục tùy chọn..."
+                    )
+                }
+            }
+        }
+
+        // 2. In-app GitHub Release Updater Card
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(18.dp)
@@ -1289,7 +1547,7 @@ private fun SettingsTab(
             }
         }
 
-        // 2. yt-dlp Core Update Card
+        // 3. yt-dlp Core Update Card
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(18.dp)
@@ -1326,7 +1584,14 @@ private fun SettingsTab(
                                         val ver = YoutubeDL.getInstance().version(context.applicationContext) ?: "unknown"
                                         DownloadAllApp.updateVersion(ver)
                                         "Hoàn tất: ${status?.name ?: "OK"} (v$ver)"
-                                    }.getOrElse { "Lỗi cập nhật: ${it.message}" }
+                                    }.getOrElse { err ->
+                                        val msg = err.message.orEmpty()
+                                        if (msg.contains("403") || msg.contains("failed to update", ignoreCase = true)) {
+                                            "GitHub đang giới hạn tốc độ tạm thời trên mạng này. Hãy thử lại sau ít phút hoặc chuyển sang 4G/5G."
+                                        } else {
+                                            "Lỗi cập nhật: $msg"
+                                        }
+                                    }
                                 }
                                 ytDlpMessage = result
                                 isUpdatingYtDlp = false
@@ -1351,7 +1616,14 @@ private fun SettingsTab(
                                         val ver = YoutubeDL.getInstance().version(context.applicationContext) ?: "unknown"
                                         DownloadAllApp.updateVersion(ver)
                                         "Hoàn tất: ${status?.name ?: "OK"} (v$ver)"
-                                    }.getOrElse { "Lỗi cập nhật: ${it.message}" }
+                                    }.getOrElse { err ->
+                                        val msg = err.message.orEmpty()
+                                        if (msg.contains("403") || msg.contains("failed to update", ignoreCase = true)) {
+                                            "GitHub đang giới hạn tốc độ tạm thời trên mạng này. Hãy thử lại sau ít phút hoặc chuyển sang 4G/5G."
+                                        } else {
+                                            "Lỗi cập nhật: $msg"
+                                        }
+                                    }
                                 }
                                 ytDlpMessage = result
                                 isUpdatingYtDlp = false
@@ -1371,7 +1643,7 @@ private fun SettingsTab(
             }
         }
 
-        // 3. Cookie Manager Card
+        // 4. Cookie Manager Card
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(18.dp)

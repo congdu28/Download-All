@@ -77,7 +77,8 @@ jobs:
             - **`DownloadAll-${{ steps.release_tag.outputs.tag }}-armeabi-v7a.apk`**: Dành cho điện thoại Android đời cũ (32-bit).
 
             ### Tính năng & cải tiến mới
-            - **Thêm chế độ Tải Ảnh (`Pictures/DownloadAll`):** Tải ảnh trực tiếp, bài nhiều ảnh từ X (Twitter), TikTok Photo Slideshow, Instagram, Threads, Facebook, ảnh bìa YouTube và nhiều trang web khác; thêm bộ lọc **Tất cả / Video / Nhạc / Ảnh** trong tab **Đã tải**.
-            - **Sửa triệt để lỗi trắng màn hình khi Đăng nhập lưu Cookie:** Dùng màn hình phủ trực tiếp trong Activity, giả lập Chrome Mobile User-Agent sạch, chặn chuyển hướng deep link app ngoài, hỗ trợ nút Tải lại và Quay lại.
-            - Ký bằng khóa cố định giúp cài đè cập nhật mượt mà trực tiếp ngay trong ứng dụng.
+            - **Sửa triệt để lỗi `HTTP 403` khi kiểm tra cập nhật app:** Đọc trực tiếp từ redirect trang GitHub Releases, không bị giới hạn 60 lượt/giờ của REST API.
+            - **Chọn nơi lưu file tải về:** Tùy chọn lưu tự động (`Movies / Music / Pictures → DownloadAll`) hoặc tự chọn bất kỳ thư mục nào trên máy trong mục **Cài đặt**.
+            - **Xem trước Link (Thumbnail + Nguồn ứng dụng):** Tự động hiện rõ nguồn link (YouTube, TikTok, Facebook, Instagram, Threads, X...) cùng ảnh thumbnail và tiêu đề ngay khi dán hoặc chia sẻ từ app ngoài.
+            - **Chất lượng siêu cao:** Hỗ trợ tải **Video 4K (2160p) / 2K (1440p)** và **Nhạc Lossless (FLAC / WAV)**.
           files: release-apks/*.apk

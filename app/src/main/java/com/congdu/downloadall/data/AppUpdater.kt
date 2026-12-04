@@ -9,7 +9,6 @@ import androidx.core.content.FileProvider
 import com.congdu.downloadall.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -17,7 +16,6 @@ import java.net.URL
 data class AppReleaseInfo(
     val tagName: String,
     val versionName: String,
-    val releaseNotes: String,
     val apkName: String,
     val apkDownloadUrl: String,
     val apkSizeBytes: Long,
@@ -37,76 +35,101 @@ enum class ApkInstallOutcome {
 
 object AppUpdater {
 
-    private const val LATEST_RELEASE_API = "https://api.github.com/repos/congdu28/Download-All/releases/latest"
+    private const val REPO_BASE = "https://github.com/congdu28/Download-All"
+    private const val LATEST_RELEASE_WEB = "$REPO_BASE/releases/latest"
 
+    /**
+     * Checks latest GitHub Release via public web redirect (`github.com/.../releases/latest`)
+     * instead of `api.github.com`, avoiding GitHub's strict 60 req/hr unauthenticated HTTP 403 rate limit!
+     */
     suspend fun checkForUpdate(): AppUpdateResult = withContext(Dispatchers.IO) {
         try {
-            val conn = (URL(LATEST_RELEASE_API).openConnection() as HttpURLConnection).apply {
+            val conn = (URL(LATEST_RELEASE_WEB).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
+                instanceFollowRedirects = false
                 connectTimeout = 10_000
                 readTimeout = 10_000
-                setRequestProperty("Accept", "application/vnd.github+json")
-                setRequestProperty("User-Agent", "DownloadAll-Android/${BuildConfig.VERSION_NAME}")
+                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) DownloadAll/${BuildConfig.VERSION_NAME}")
             }
 
-            if (conn.responseCode != HttpURLConnection.HTTP_OK) {
-                conn.disconnect()
-                return@withContext AppUpdateResult.Error("Không thể kiểm tra cập nhật (HTTP ${conn.responseCode})")
-            }
-
-            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            val responseCode = conn.responseCode
+            val location = conn.getHeaderField("Location")
             conn.disconnect()
 
-            val json = JSONObject(body)
-            val tagName = json.optString("tag_name", "").trim()
-            val remoteVersion = tagName.removePrefix("v").removePrefix("V")
-            val htmlUrl = json.optString("html_url", "https://github.com/congdu28/Download-All/releases")
-            val releaseNotes = json.optString("body", "").trim()
+            if (responseCode !in 300..399 || location.isNullOrBlank()) {
+                return@withContext AppUpdateResult.Error("Không thể kiểm tra cập nhật (HTTP $responseCode)")
+            }
 
+            val tagName = location.substringAfterLast("/tag/").substringBefore("?").trim()
+            if (tagName.isBlank() || tagName.contains("/")) {
+                return@withContext AppUpdateResult.Error("Chưa có phiên bản phát hành mới")
+            }
+
+            val remoteVersion = tagName.removePrefix("v").removePrefix("V")
             if (!isNewerVersion(remoteVersion, BuildConfig.VERSION_NAME)) {
                 return@withContext AppUpdateResult.UpToDate(BuildConfig.VERSION_NAME)
             }
 
-            val assets = json.optJSONArray("assets")
             val preferredAbi = Build.SUPPORTED_ABIS.firstOrNull { it == "arm64-v8a" || it == "armeabi-v7a" }
                 ?: "arm64-v8a"
 
-            var matchedAsset: JSONObject? = null
-            var fallbackAsset: JSONObject? = null
+            // Fetch expanded assets HTML (also not subject to REST API rate limit) to locate exact APK asset
+            val assetInfo = findApkFromExpandedAssets(tagName, preferredAbi)
+                ?: Pair(
+                    "DownloadAll-$tagName-$preferredAbi.apk",
+                    "$REPO_BASE/releases/download/$tagName/DownloadAll-$tagName-$preferredAbi.apk"
+                )
 
-            if (assets != null) {
-                for (i in 0 until assets.length()) {
-                    val asset = assets.getJSONObject(i)
-                    val name = asset.optString("name", "")
-                    if (!name.endsWith(".apk", ignoreCase = true)) continue
-                    if (name.contains(preferredAbi, ignoreCase = true)) {
-                        matchedAsset = asset
-                        break
-                    }
-                    if (name.contains("universal", ignoreCase = true) || fallbackAsset == null) {
-                        fallbackAsset = asset
-                    }
-                }
-            }
-
-            val chosen = matchedAsset ?: fallbackAsset
-                ?: return@withContext AppUpdateResult.Error("Bản $tagName chưa có tệp APK để tải")
+            val apkSize = probeFileSize(assetInfo.second)
 
             AppUpdateResult.UpdateAvailable(
                 AppReleaseInfo(
                     tagName = tagName,
                     versionName = remoteVersion,
-                    releaseNotes = releaseNotes,
-                    apkName = chosen.optString("name", "DownloadAll-$tagName.apk"),
-                    apkDownloadUrl = chosen.optString("browser_download_url", ""),
-                    apkSizeBytes = chosen.optLong("size", 0L),
-                    htmlUrl = htmlUrl
+                    apkName = assetInfo.first,
+                    apkDownloadUrl = assetInfo.second,
+                    apkSizeBytes = apkSize,
+                    htmlUrl = location
                 )
             )
         } catch (e: Exception) {
             AppUpdateResult.Error(e.message ?: "Lỗi kết nối mạng khi kiểm tra cập nhật")
         }
     }
+
+    private fun findApkFromExpandedAssets(tagName: String, preferredAbi: String): Pair<String, String>? = runCatching {
+        val url = "$REPO_BASE/releases/expanded_assets/$tagName"
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            instanceFollowRedirects = true
+            connectTimeout = 10_000
+            readTimeout = 10_000
+            setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) DownloadAll/${BuildConfig.VERSION_NAME}")
+        }
+        if (conn.responseCode !in 200..299) {
+            conn.disconnect()
+            return null
+        }
+        val html = conn.inputStream.bufferedReader().use { it.readText() }
+        conn.disconnect()
+
+        val regex = Regex("""/congdu28/Download-All/releases/download/[^"']+\.apk""")
+        val paths = regex.findAll(html).map { it.value }.distinct().toList()
+        if (paths.isEmpty()) return null
+
+        val matchedPath = paths.firstOrNull { it.contains(preferredAbi, ignoreCase = true) }
+            ?: paths.firstOrNull { it.contains("universal", ignoreCase = true) }
+            ?: paths.first()
+
+        val name = matchedPath.substringAfterLast("/")
+        Pair(name, "https://github.com$matchedPath")
+    }.getOrNull()
+
+    private fun probeFileSize(url: String): Long = runCatching {
+        val conn = openWithRedirects(url, method = "HEAD")
+        val len = conn.contentLengthLong
+        conn.disconnect()
+        if (len > 0L) len else 0L
+    }.getOrDefault(0L)
 
     suspend fun downloadAndInstallApk(
         context: Context,
@@ -134,7 +157,7 @@ object AppUpdater {
             updatesDir.listFiles()?.forEach { it.delete() }
             val apkFile = File(updatesDir, release.apkName)
 
-            val conn = openWithRedirects(release.apkDownloadUrl)
+            val conn = openWithRedirects(release.apkDownloadUrl, method = "GET")
             if (conn.responseCode !in 200..299) {
                 val code = conn.responseCode
                 conn.disconnect()
@@ -177,14 +200,15 @@ object AppUpdater {
         }
     }
 
-    private fun openWithRedirects(startUrl: String, maxRedirects: Int = 5): HttpURLConnection {
+    private fun openWithRedirects(startUrl: String, method: String, maxRedirects: Int = 5): HttpURLConnection {
         var currentUrl = startUrl
         repeat(maxRedirects) {
             val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                requestMethod = method
                 instanceFollowRedirects = false
                 connectTimeout = 15_000
                 readTimeout = 30_000
-                setRequestProperty("User-Agent", "DownloadAll-Android/${BuildConfig.VERSION_NAME}")
+                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) DownloadAll/${BuildConfig.VERSION_NAME}")
             }
             val code = conn.responseCode
             if (code in 300..399) {
@@ -193,7 +217,7 @@ object AppUpdater {
                 if (location.isNullOrBlank()) {
                     throw IllegalStateException("Redirect thiếu Location header")
                 }
-                currentUrl = location
+                currentUrl = URL(URL(currentUrl), location).toString()
             } else {
                 return conn
             }

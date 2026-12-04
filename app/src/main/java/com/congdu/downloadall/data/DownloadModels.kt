@@ -16,12 +16,16 @@ enum class SavedMediaKind {
 
 enum class VideoQuality(val label: String, val formatSpec: String) {
     BEST("Tốt nhất", "bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best"),
+    Q4K("4K (2160p)", "bestvideo[height<=2160][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=2160]+bestaudio/best[height<=2160]/best"),
+    Q2K("2K (1440p)", "bestvideo[height<=1440][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=1440]+bestaudio/best[height<=1440]/best"),
     Q1080("1080p", "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=1080]+bestaudio/best[height<=1080]/best"),
     Q720("720p", "bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=720]+bestaudio/best[height<=720]/best"),
     Q480("480p", "bestvideo[height<=480][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=480]+bestaudio/best[height<=480]/best")
 }
 
 enum class AudioFormat(val label: String, val ytDlpValue: String) {
+    FLAC("FLAC (Lossless)", "flac"),
+    WAV("WAV (Lossless)", "wav"),
     MP3("MP3 (320k)", "mp3"),
     M4A("M4A (Gốc)", "m4a")
 }

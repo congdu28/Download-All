@@ -14,9 +14,15 @@ import androidx.core.content.ContextCompat
 import com.congdu.downloadall.ui.MainScreen
 import com.congdu.downloadall.ui.theme.DownloadAllTheme
 
+data class SharedLinkEvent(
+    val url: String,
+    val fromExternalShare: Boolean,
+    val id: Long = System.currentTimeMillis()
+)
+
 class MainActivity : ComponentActivity() {
 
-    private val sharedUrlState = mutableStateOf<String?>(null)
+    private val sharedEventState = mutableStateOf<SharedLinkEvent?>(null)
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -31,8 +37,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             DownloadAllTheme {
                 MainScreen(
-                    incomingUrl = sharedUrlState.value,
-                    onConsumeIncomingUrl = { sharedUrlState.value = null }
+                    incomingEvent = sharedEventState.value,
+                    onConsumeIncomingEvent = { sharedEventState.value = null }
                 )
             }
         }
@@ -49,7 +55,10 @@ class MainActivity : ComponentActivity() {
             val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
             val extracted = extractFirstUrl(sharedText)
             if (extracted.isNotBlank()) {
-                sharedUrlState.value = extracted
+                sharedEventState.value = SharedLinkEvent(
+                    url = extracted,
+                    fromExternalShare = true
+                )
             }
         }
     }
