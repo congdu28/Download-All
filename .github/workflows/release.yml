@@ -1,0 +1,86 @@
+name: Build & Release APK
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v1.0.0)"
+        required: true
+        default: "v1.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Build Release APKs
+        run: gradle assembleRelease --no-daemon
+
+      - name: Prepare Release APKs
+        run: |
+          mkdir -p release-apks
+          for apk in app/build/outputs/apk/release/*.apk; do
+            echo "Found APK: $apk"
+            if [[ "$apk" == *"arm64-v8a"* ]]; then
+              cp "$apk" release-apks/DownloadAll-arm64-v8a.apk
+            elif [[ "$apk" == *"armeabi-v7a"* ]]; then
+              cp "$apk" release-apks/DownloadAll-armeabi-v7a.apk
+            elif [[ "$apk" == *"universal"* ]]; then
+              cp "$apk" release-apks/DownloadAll-universal.apk
+            else
+              cp "$apk" "release-apks/$(basename "$apk")"
+            fi
+          done
+          ls -lh release-apks
+
+      - name: Determine Release Tag
+        id: release_tag
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            echo "tag=${{ github.event.inputs.tag }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.release_tag.outputs.tag }}
+          name: "Download All ${{ steps.release_tag.outputs.tag }}"
+          generate_release_notes: false
+          body: |
+            ## Download All ${{ steps.release_tag.outputs.tag }}
+
+            Ứng dụng Android cá nhân tải video & nhạc từ YouTube, TikTok, Facebook, Instagram, X, Threads và 1.000+ trang web (chạy 100% trên máy bằng `yt-dlp` + `FFmpeg` + `aria2c`, không quảng cáo).
+
+            ### Nên tải file APK nào?
+            - **`DownloadAll-arm64-v8a.apk`** *(Khuyên dùng)*: Nhẹ hơn, tương thích với hầu hết điện thoại Android hiện đại.
+            - **`DownloadAll-universal.apk`**: Dùng nếu máy bạn báo không tương thích với bản `arm64-v8a`.
+
+            ### Tính năng chính
+            - Dán link hoặc bấm **Chia sẻ (Share)** trực tiếp từ YouTube, TikTok, FB, IG, Threads, X sang **Download All**.
+            - Tải Video MP4 (Tốt nhất / 1080p / 720p / 480p) hoặc tách Nhạc MP3 (320k) / M4A kèm ảnh bìa.
+            - Tải ngầm + thanh tiến độ trên thông báo, tự lưu vào **Thư viện** (`Movies/DownloadAll` & `Music/DownloadAll`).
+            - Cập nhật lõi `yt-dlp` 1 chạm ngay trong mục **Cài đặt**.
+            - Đăng nhập lấy **Cookie cục bộ** cho Facebook, Instagram, Threads, X để tải video riêng tư / yêu cầu đăng nhập.
+          files: release-apks/*.apk
