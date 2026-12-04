@@ -77,10 +77,5 @@ jobs:
             - **`DownloadAll-${{ steps.release_tag.outputs.tag }}-armeabi-v7a.apk`**: Dành cho điện thoại Android đời cũ (32-bit).
 
             ### Nâng cấp & sửa lỗi ở ${{ steps.release_tag.outputs.tag }}
-            - **Tự động bật Hi-Fi Boost:** Khi mở trình phát nhạc, chế độ nâng cấp âm thanh **Hi-Fi Boost** (BassBoost + LoudnessEnhancer) được kích hoạt sẵn mặc định (vẫn bật/tắt tùy ý).
-            - **Khắc phục lấy ảnh Thumbnail Facebook & mọi nền tảng:**
-              - **Facebook:** Đọc đầy đủ nội dung trang (hỗ trợ `watch`, `reel`, `fb.watch`, `share/r`, `share/v`), trích xuất chuẩn ảnh poster video `fbcdn` từ JSON/preload và giải mã sạch ký tự tiếng Việt HTML entity.
-              - **X (Twitter):** Chuyển sang `api.fxtwitter.com` làm nguồn chính (khắc phục lỗi 403 của `vxtwitter`).
-              - **Instagram & Threads:** Bổ sung trình trích xuất ảnh từ endpoint nhúng `/embed/captioned/` (không cần đăng nhập) & crawler OpenGraph.
-              - **Dự phòng toàn năng (`yt-dlp`):** Tự động lấy ảnh thu nhỏ/tiêu đề cho các link khó hoặc cần Cookie từ hàng trăm trang web khác.
+            - **Tìm kiếm không giới hạn + Nút "Tải thêm kết quả":** Gỡ bỏ giới hạn 12 bài cũ — hiển thị ngay ~20–25 kết quả ở trang đầu và cho phép bấm **"Tải thêm kết quả"** để nạp tiếp nhiều trang mới cho cả **YouTube** (InnerTube continuation) lẫn **TikTok** (tự động lọc trùng và đếm số lượng kết quả đang hiển thị).
           files: release-apks/*.apk

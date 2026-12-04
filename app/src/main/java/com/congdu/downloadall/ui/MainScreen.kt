@@ -129,6 +129,7 @@ import com.congdu.downloadall.data.MediaSearchEngine
 import com.congdu.downloadall.data.MediaSearchResult
 import com.congdu.downloadall.data.MediaType
 import com.congdu.downloadall.data.SavedMediaKind
+import com.congdu.downloadall.data.SearchPageCursor
 import com.congdu.downloadall.data.SearchSource
 import com.congdu.downloadall.data.StorageMode
 import com.congdu.downloadall.data.StorageSettings
@@ -898,7 +899,10 @@ private fun DownloadTab(
 
     var searchSource by remember { mutableStateOf(SearchSource.YOUTUBE) }
     var isSearching by remember { mutableStateOf(false) }
+    var isLoadingMoreSearch by remember { mutableStateOf(false) }
     var searchResults by remember { mutableStateOf<List<MediaSearchResult>>(emptyList()) }
+    var nextSearchCursor by remember { mutableStateOf<SearchPageCursor?>(null) }
+    var reachedSearchEnd by remember { mutableStateOf(false) }
     var searchError by remember { mutableStateOf<String?>(null) }
     var lastSearchedKey by remember { mutableStateOf("") }
 
@@ -908,19 +912,55 @@ private fun DownloadTab(
             keyboardController?.hide()
             searchSource = source
             isSearching = true
+            isLoadingMoreSearch = false
             searchError = null
-            lastSearchedKey = "${source.name}|$q"
+            nextSearchCursor = null
+            reachedSearchEnd = false
+            val requestKey = "${source.name}|$q"
+            lastSearchedKey = requestKey
             searchScope.launch {
-                val res = MediaSearchEngine.search(q, source)
+                val res = MediaSearchEngine.searchPage(q, source, cursor = null)
+                if (lastSearchedKey != requestKey) return@launch
                 isSearching = false
-                res.onSuccess { list ->
-                    searchResults = list
-                    if (list.isEmpty()) {
+                res.onSuccess { page ->
+                    searchResults = page.items
+                    nextSearchCursor = page.nextCursor
+                    reachedSearchEnd = page.nextCursor == null && page.items.isNotEmpty()
+                    if (page.items.isEmpty()) {
                         searchError = "Không tìm thấy kết quả phù hợp trên ${source.label}"
                     }
                 }.onFailure { err ->
                     searchResults = emptyList()
+                    nextSearchCursor = null
                     searchError = "Lỗi tìm kiếm: ${err.message}"
+                }
+            }
+        }
+    }
+
+    val loadMoreSearchResults: () -> Unit = {
+        val cursor = nextSearchCursor
+        val q = urlInput.trim()
+        val requestKey = lastSearchedKey
+        if (cursor != null && !isSearching && !isLoadingMoreSearch && q.isNotBlank()) {
+            isLoadingMoreSearch = true
+            searchError = null
+            searchScope.launch {
+                val res = MediaSearchEngine.searchPage(q, searchSource, cursor = cursor)
+                if (lastSearchedKey != requestKey) return@launch
+                isLoadingMoreSearch = false
+                res.onSuccess { page ->
+                    val existingIds = searchResults.mapTo(HashSet()) { it.id }
+                    val fresh = page.items.filter { it.id !in existingIds }
+                    if (fresh.isNotEmpty()) {
+                        searchResults = searchResults + fresh
+                    }
+                    nextSearchCursor = if (fresh.isNotEmpty()) page.nextCursor else null
+                    if (nextSearchCursor == null) {
+                        reachedSearchEnd = true
+                    }
+                }.onFailure { err ->
+                    searchError = "Không thể tải thêm: ${err.message}"
                 }
             }
         }
@@ -929,8 +969,11 @@ private fun DownloadTab(
     LaunchedEffect(urlInput) {
         if (urlInput.isBlank() || hasValidUrl) {
             searchResults = emptyList()
+            nextSearchCursor = null
+            reachedSearchEnd = false
             searchError = null
             isSearching = false
+            isLoadingMoreSearch = false
             lastSearchedKey = ""
         }
     }
@@ -1078,15 +1121,21 @@ private fun DownloadTab(
             SearchResultsPanel(
                 searchSource = searchSource,
                 isSearching = isSearching,
+                isLoadingMore = isLoadingMoreSearch,
                 results = searchResults,
+                canLoadMore = nextSearchCursor != null,
+                reachedEnd = reachedSearchEnd,
                 errorMessage = searchError,
                 hasSearched = lastSearchedKey.isNotEmpty(),
                 onSelectSource = { newSrc ->
                     searchSource = newSrc
                     triggerSearch(newSrc)
                 },
+                onLoadMore = loadMoreSearchResults,
                 onPickResult = { picked ->
                     searchResults = emptyList()
+                    nextSearchCursor = null
+                    reachedSearchEnd = false
                     searchError = null
                     onUrlChange(picked.videoUrl)
                 }
@@ -1469,10 +1518,14 @@ private fun DownloadTab(
 private fun SearchResultsPanel(
     searchSource: SearchSource,
     isSearching: Boolean,
+    isLoadingMore: Boolean,
     results: List<MediaSearchResult>,
+    canLoadMore: Boolean,
+    reachedEnd: Boolean,
     errorMessage: String?,
     hasSearched: Boolean,
     onSelectSource: (SearchSource) -> Unit,
+    onLoadMore: () -> Unit,
     onPickResult: (MediaSearchResult) -> Unit
 ) {
     Surface(
@@ -1553,6 +1606,12 @@ private fun SearchResultsPanel(
             }
 
             if (results.isNotEmpty()) {
+                Text(
+                    text = "Đang hiển thị ${results.size} kết quả từ ${searchSource.label}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.Medium
+                )
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     results.forEach { item ->
                         SearchResultRow(
@@ -1560,6 +1619,40 @@ private fun SearchResultsPanel(
                             onClick = { onPickResult(item) }
                         )
                     }
+                }
+
+                if (canLoadMore) {
+                    OutlinedButton(
+                        onClick = onLoadMore,
+                        enabled = !isLoadingMore,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        if (isLoadingMore) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text("Đang tải thêm kết quả...", fontWeight = FontWeight.SemiBold)
+                        } else {
+                            Icon(
+                                imageVector = AppVectorIcons.ChevronDown,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text("Tải thêm kết quả", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                } else if (reachedEnd) {
+                    Text(
+                        text = "Đã hiển thị hết kết quả tìm kiếm.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth(),
+                        textAlign = TextAlign.Center
+                    )
                 }
             }
         }

@@ -4,6 +4,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -24,49 +25,162 @@ data class MediaSearchResult(
     val isPhotoPost: Boolean = false
 )
 
+sealed interface SearchPageCursor {
+    data class YouTube(
+        val apiKey: String,
+        val clientVersion: String,
+        val continuationToken: String
+    ) : SearchPageCursor
+
+    data class TikTok(
+        val query: String,
+        val nextFirst: Int
+    ) : SearchPageCursor
+}
+
+data class MediaSearchPage(
+    val items: List<MediaSearchResult>,
+    val nextCursor: SearchPageCursor?
+)
+
 /**
- * Zero-overhead YouTube & TikTok search engine for searching songs/videos directly by name
- * from the Home screen input bar.
+ * Zero-overhead YouTube & TikTok search engine with true multi-page pagination ("Tải thêm")
+ * directly from the Home screen input bar.
  */
 object MediaSearchEngine {
 
     private const val DESKTOP_UA =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-    private const val MOBILE_UA =
-        "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
 
-    suspend fun search(query: String, source: SearchSource): Result<List<MediaSearchResult>> =
-        withContext(Dispatchers.IO) {
-            val trimmed = query.trim()
-            if (trimmed.isEmpty()) return@withContext Result.success(emptyList())
-            runCatching {
-                when (source) {
-                    SearchSource.YOUTUBE -> searchYouTube(trimmed)
-                    SearchSource.TIKTOK -> searchTikTok(trimmed)
+    suspend fun searchPage(
+        query: String,
+        source: SearchSource,
+        cursor: SearchPageCursor? = null
+    ): Result<MediaSearchPage> = withContext(Dispatchers.IO) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty() && cursor == null) {
+            return@withContext Result.success(MediaSearchPage(emptyList(), null))
+        }
+        runCatching {
+            when (source) {
+                SearchSource.YOUTUBE -> {
+                    val ytCursor = cursor as? SearchPageCursor.YouTube
+                    if (ytCursor == null) {
+                        searchYouTubeInitial(trimmed)
+                    } else {
+                        searchYouTubeContinuation(ytCursor)
+                    }
+                }
+
+                SearchSource.TIKTOK -> {
+                    val ttCursor = cursor as? SearchPageCursor.TikTok
+                    if (ttCursor == null) {
+                        searchTikTokPage(trimmed, first = 1)
+                    } else {
+                        searchTikTokPage(ttCursor.query, first = ttCursor.nextFirst)
+                    }
                 }
             }
         }
+    }
 
-    private fun searchYouTube(query: String): List<MediaSearchResult> {
+    private fun searchYouTubeInitial(query: String): MediaSearchPage {
         val encoded = URLEncoder.encode(query, "UTF-8")
         val url = "https://www.youtube.com/results?search_query=$encoded"
-        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-            instanceFollowRedirects = true
-            connectTimeout = 10_000
-            readTimeout = 12_000
-            setRequestProperty("User-Agent", DESKTOP_UA)
-            setRequestProperty("Accept-Language", "vi-VN,vi;q=0.9,en;q=0.8")
-        }
-        val html = conn.inputStream.bufferedReader().use { it.readText() }
-        conn.disconnect()
+        val html = httpGet(url)
 
-        val jsonText = extractYtInitialDataJson(html) ?: return emptyList()
+        val jsonText = extractYtInitialDataJson(html) ?: return MediaSearchPage(emptyList(), null)
         val root = JSONObject(jsonText)
         val results = mutableListOf<MediaSearchResult>()
         val seenIds = HashSet<String>()
+        collectYouTubeVideoRenderers(root, results, seenIds, limit = 30)
 
-        collectYouTubeVideoRenderers(root, results, seenIds, limit = 12)
-        return results
+        val apiKey = Regex(""""INNERTUBE_API_KEY"\s*:\s*"([^"]+)"""").find(html)?.groupValues?.getOrNull(1)
+        val clientVer = Regex(""""INNERTUBE_CLIENT_VERSION"\s*:\s*"([^"]+)"""").find(html)?.groupValues?.getOrNull(1)
+            ?: "2.20250101.00.00"
+        val contToken = extractYouTubeContinuationToken(root)
+
+        val nextCursor = if (!apiKey.isNullOrBlank() && !contToken.isNullOrBlank()) {
+            SearchPageCursor.YouTube(
+                apiKey = apiKey,
+                clientVersion = clientVer,
+                continuationToken = contToken
+            )
+        } else null
+
+        return MediaSearchPage(items = results, nextCursor = nextCursor)
+    }
+
+    private fun searchYouTubeContinuation(cursor: SearchPageCursor.YouTube): MediaSearchPage {
+        val payload = JSONObject().apply {
+            put(
+                "context",
+                JSONObject().put(
+                    "client",
+                    JSONObject().apply {
+                        put("clientName", "WEB")
+                        put("clientVersion", cursor.clientVersion)
+                        put("hl", "vi")
+                        put("gl", "VN")
+                    }
+                )
+            )
+            put("continuation", cursor.continuationToken)
+        }.toString()
+
+        val conn = (URL("https://www.youtube.com/youtubei/v1/search?key=${cursor.apiKey}").openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            doOutput = true
+            connectTimeout = 10_000
+            readTimeout = 12_000
+            setRequestProperty("User-Agent", DESKTOP_UA)
+            setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+            setRequestProperty("Accept-Language", "vi-VN,vi;q=0.9,en;q=0.8")
+        }
+        OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(payload) }
+        val responseText = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        conn.disconnect()
+
+        val root = JSONObject(responseText)
+        val results = mutableListOf<MediaSearchResult>()
+        val seenIds = HashSet<String>()
+        collectYouTubeVideoRenderers(root, results, seenIds, limit = 30)
+
+        val nextToken = extractYouTubeContinuationToken(root)
+        val nextCursor = if (!nextToken.isNullOrBlank() && results.isNotEmpty()) {
+            cursor.copy(continuationToken = nextToken)
+        } else null
+
+        return MediaSearchPage(items = results, nextCursor = nextCursor)
+    }
+
+    private fun extractYouTubeContinuationToken(node: Any?): String? {
+        if (node == null) return null
+        when (node) {
+            is JSONObject -> {
+                val cir = node.optJSONObject("continuationItemRenderer")
+                if (cir != null) {
+                    val token = cir.optJSONObject("continuationEndpoint")
+                        ?.optJSONObject("continuationCommand")
+                        ?.optString("token")
+                        ?.takeIf { it.isNotBlank() }
+                    if (token != null) return token
+                }
+                val keys = node.keys()
+                while (keys.hasNext()) {
+                    val found = extractYouTubeContinuationToken(node.opt(keys.next()))
+                    if (found != null) return found
+                }
+            }
+
+            is JSONArray -> {
+                for (i in 0 until node.length()) {
+                    val found = extractYouTubeContinuationToken(node.opt(i))
+                    if (found != null) return found
+                }
+            }
+        }
+        return null
     }
 
     private fun extractYtInitialDataJson(html: String): String? {
@@ -75,7 +189,6 @@ object MediaSearchEngine {
             val startIdx = html.indexOf(marker)
             if (startIdx < 0) continue
             val jsonStart = startIdx + marker.length
-            // Find balanced JSON object end
             var depth = 0
             var inString = false
             var escaped = false
@@ -164,23 +277,39 @@ object MediaSearchEngine {
         return sb.toString().trim().takeIf { it.isNotBlank() }
     }
 
-    private fun searchTikTok(query: String): List<MediaSearchResult> {
-        val encoded = URLEncoder.encode("site:tiktok.com $query", "UTF-8")
-        val url = "https://www.bing.com/videos/search?q=$encoded"
-        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-            instanceFollowRedirects = true
-            connectTimeout = 10_000
-            readTimeout = 12_000
-            setRequestProperty("User-Agent", DESKTOP_UA)
-            setRequestProperty("Accept-Language", "vi-VN,vi;q=0.9,en;q=0.8")
-        }
-        val html = conn.inputStream.bufferedReader().use { it.readText() }
-        conn.disconnect()
-
+    private fun searchTikTokPage(query: String, first: Int): MediaSearchPage {
+        val pageSize = 35
         val results = mutableListOf<MediaSearchResult>()
         val seenIds = HashSet<String>()
 
-        // Each Bing Video card has mmeta="{...murl, turl...}" followed by aria-label="Title · Thời lượng: ... · tải lên bởi user"
+        val encoded = URLEncoder.encode("tiktok $query", "UTF-8")
+        val primaryUrl = "https://www.bing.com/videos/asyncv2?q=$encoded&async=content&first=$first&count=$pageSize&mmasync=1"
+        val html = httpGet(primaryUrl)
+        parseBingTikTokCards(html, results, seenIds, maxCount = 30)
+
+        // On page 1, if too few TikTok cards matched, also check explicit site:tiktok.com
+        if (first == 1 && results.size < 6) {
+            runCatching {
+                val siteEncoded = URLEncoder.encode("site:tiktok.com $query", "UTF-8")
+                val fallbackHtml = httpGet("https://www.bing.com/videos/search?q=$siteEncoded")
+                parseBingTikTokCards(fallbackHtml, results, seenIds, maxCount = 30)
+            }
+        }
+
+        val nextFirst = first + pageSize
+        val nextCursor = if (results.isNotEmpty() && nextFirst <= 250) {
+            SearchPageCursor.TikTok(query = query, nextFirst = nextFirst)
+        } else null
+
+        return MediaSearchPage(items = results, nextCursor = nextCursor)
+    }
+
+    private fun parseBingTikTokCards(
+        html: String,
+        results: MutableList<MediaSearchResult>,
+        seenIds: MutableSet<String>,
+        maxCount: Int
+    ) {
         val cardRegex = Regex(
             """mmeta="([^"]+)"[^>]*>\s*<a[^>]*aria-label="([^"]*)"""",
             RegexOption.IGNORE_CASE
@@ -188,7 +317,7 @@ object MediaSearchEngine {
         val urlIdRegex = Regex("""tiktok\.com/@([^/?#\s]+)/(video|photo)/(\d+)""", RegexOption.IGNORE_CASE)
 
         for (match in cardRegex.findAll(html)) {
-            if (results.size >= 12) break
+            if (results.size >= maxCount) break
             val mmetaRaw = decodeHtml(match.groupValues[1])
             val ariaLabel = decodeHtml(match.groupValues[2])
 
@@ -230,11 +359,11 @@ object MediaSearchEngine {
             )
         }
 
-        // Resilient fallback if Bing alters aria-label markup: parse mmeta JSON directly
-        if (results.isEmpty()) {
+        // Fallback if Bing alters aria-label markup: parse mmeta JSON directly
+        if (results.size < 4) {
             val mmetaOnlyRegex = Regex("""mmeta="([^"]+)"""", RegexOption.IGNORE_CASE)
             for (match in mmetaOnlyRegex.findAll(html)) {
-                if (results.size >= 12) break
+                if (results.size >= maxCount) break
                 val json = runCatching { JSONObject(decodeHtml(match.groupValues[1])) }.getOrNull() ?: continue
                 val murl = json.optString("murl").ifBlank { json.optString("pgurl") }
                 val idMatch = urlIdRegex.find(murl) ?: continue
@@ -258,8 +387,19 @@ object MediaSearchEngine {
                 )
             }
         }
+    }
 
-        return results
+    private fun httpGet(url: String): String {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            instanceFollowRedirects = true
+            connectTimeout = 10_000
+            readTimeout = 12_000
+            setRequestProperty("User-Agent", DESKTOP_UA)
+            setRequestProperty("Accept-Language", "vi-VN,vi;q=0.9,en;q=0.8")
+        }
+        val html = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        conn.disconnect()
+        return html
     }
 
     private fun decodeHtml(s: String): String {
