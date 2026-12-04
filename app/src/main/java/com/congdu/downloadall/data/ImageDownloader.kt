@@ -163,7 +163,22 @@ object ImageDownloader {
         val user = match.groupValues[1]
         val statusId = match.groupValues[2]
 
-        // 1. Try api.vxtwitter.com
+        // 1. Primary: api.fxtwitter.com (reliable 200 OK)
+        runCatching {
+            val text = httpGetText("https://api.fxtwitter.com/$user/status/$statusId")
+            val json = JSONObject(text)
+            val photos = json.optJSONObject("tweet")?.optJSONObject("media")?.optJSONArray("photos")
+            val result = mutableListOf<String>()
+            if (photos != null) {
+                for (i in 0 until photos.length()) {
+                    val u = photos.getJSONObject(i).optString("url")
+                    if (u.startsWith("http")) result.add(u)
+                }
+            }
+            if (result.isNotEmpty()) return result
+        }
+
+        // 2. Fallback: api.vxtwitter.com
         runCatching {
             val text = httpGetText("https://api.vxtwitter.com/$user/status/$statusId")
             val json = JSONObject(text)
@@ -185,21 +200,6 @@ object ImageDownloader {
                         val u = urls.optString(i)
                         if (u.startsWith("http") && !u.contains(".mp4")) result.add(u)
                     }
-                }
-            }
-            if (result.isNotEmpty()) return result
-        }
-
-        // 2. Fallback: api.fxtwitter.com
-        runCatching {
-            val text = httpGetText("https://api.fxtwitter.com/$user/status/$statusId")
-            val json = JSONObject(text)
-            val photos = json.optJSONObject("tweet")?.optJSONObject("media")?.optJSONArray("photos")
-            val result = mutableListOf<String>()
-            if (photos != null) {
-                for (i in 0 until photos.length()) {
-                    val u = photos.getJSONObject(i).optString("url")
-                    if (u.startsWith("http")) result.add(u)
                 }
             }
             if (result.isNotEmpty()) return result

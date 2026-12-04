@@ -64,7 +64,7 @@ data class MusicPlayerState(
     val shuffleEnabled: Boolean = false,
     val repeatMode: RepeatMode = RepeatMode.OFF,
     val playbackSpeed: Float = 1.0f,
-    val hiFiBoostEnabled: Boolean = false,
+    val hiFiBoostEnabled: Boolean = true,
     val sleepTimerRemainingSec: Long = 0L,
     val errorMessage: String? = null
 ) {
@@ -517,6 +517,9 @@ class MusicPlaybackService : Service() {
             mp.setVolume(1.0f, 1.0f)
             mp.start()
             applyPlaybackSpeed(MusicPlayerController.state.value.playbackSpeed)
+            if (MusicPlayerController.state.value.hiFiBoostEnabled && bassBoost == null && loudnessEnhancer == null) {
+                applyHiFiAudioEffects(true)
+            }
             MusicPlayerController.updateState { it.copy(isPlaying = true) }
             startProgressLoop()
             updateMediaSessionState()

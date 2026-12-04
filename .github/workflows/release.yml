@@ -76,9 +76,11 @@ jobs:
             - **`DownloadAll-${{ steps.release_tag.outputs.tag }}-arm64-v8a.apk`** *(Khuyên dùng)*: Nhẹ, tối ưu cho hầu hết điện thoại Android hiện đại (64-bit).
             - **`DownloadAll-${{ steps.release_tag.outputs.tag }}-armeabi-v7a.apk`**: Dành cho điện thoại Android đời cũ (32-bit).
 
-            ### Bản vá quan trọng ở ${{ steps.release_tag.outputs.tag }}
-            - **Sửa lỗi System PiP chạy lại từ đầu:** Giữ cố định vị trí `InAppMediaPlayerOverlay` trong cây Compose nên khi thu nhỏ hoặc mở rộng từ PiP, video phát liền mạch đúng giây hiện tại.
-            - **Sửa lỗi bấm `×` tắt System PiP nhưng tiếng vẫn phát:** Lắng nghe `MainActivity.onStop()` khi không còn ở chế độ PiP để lập tức dừng và đóng trình phát Video.
-            - **Sửa lỗi video dọc bị bẻ ngang trong PiP:** Đọc đúng cờ xoay `VIDEO_ROTATION` (`90°/270°`) và ép giữ nguyên tỷ lệ khung hình `.aspectRatio(...)` cả ở Toàn màn hình lẫn cửa sổ PiP (video dọc hiện khung dọc, video ngang hiện khung ngang).
-            - **Sửa triệt để lỗi tìm kiếm TikTok:** Chuyển sang bộ tìm kiếm TikTok ổn định không bị chặn 403, trả đủ thumbnail, tiêu đề, tác giả và thời lượng.
+            ### Nâng cấp & sửa lỗi ở ${{ steps.release_tag.outputs.tag }}
+            - **Tự động bật Hi-Fi Boost:** Khi mở trình phát nhạc, chế độ nâng cấp âm thanh **Hi-Fi Boost** (BassBoost + LoudnessEnhancer) được kích hoạt sẵn mặc định (vẫn bật/tắt tùy ý).
+            - **Khắc phục lấy ảnh Thumbnail Facebook & mọi nền tảng:**
+              - **Facebook:** Đọc đầy đủ nội dung trang (hỗ trợ `watch`, `reel`, `fb.watch`, `share/r`, `share/v`), trích xuất chuẩn ảnh poster video `fbcdn` từ JSON/preload và giải mã sạch ký tự tiếng Việt HTML entity.
+              - **X (Twitter):** Chuyển sang `api.fxtwitter.com` làm nguồn chính (khắc phục lỗi 403 của `vxtwitter`).
+              - **Instagram & Threads:** Bổ sung trình trích xuất ảnh từ endpoint nhúng `/embed/captioned/` (không cần đăng nhập) & crawler OpenGraph.
+              - **Dự phòng toàn năng (`yt-dlp`):** Tự động lấy ảnh thu nhỏ/tiêu đề cho các link khó hoặc cần Cookie từ hàng trăm trang web khác.
           files: release-apks/*.apk
