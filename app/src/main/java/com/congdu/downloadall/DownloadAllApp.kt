@@ -3,6 +3,7 @@ package com.congdu.downloadall
 import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.content.Context
 import android.util.Log
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
@@ -13,6 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 
 sealed interface EngineState {
     data object Initializing : EngineState
@@ -27,7 +29,7 @@ class DownloadAllApp : Application() {
     override fun onCreate() {
         super.onCreate()
         createNotificationChannels()
-        initEngine()
+        initEngineAsync(applicationContext)
     }
 
     private fun createNotificationChannels() {
@@ -51,19 +53,13 @@ class DownloadAllApp : Application() {
         manager.createNotificationChannel(completeChannel)
     }
 
-    fun initEngine() {
+    fun initEngineAsync(context: Context) {
+        if (!isInitializing.compareAndSet(false, true)) return
         appScope.launch {
-            _engineState.value = EngineState.Initializing
             try {
-                YoutubeDL.getInstance().init(this@DownloadAllApp)
-                FFmpeg.getInstance().init(this@DownloadAllApp)
-                val version = runCatching {
-                    YoutubeDL.getInstance().version(this@DownloadAllApp) ?: "unknown"
-                }.getOrDefault("unknown")
-                _engineState.value = EngineState.Ready(version)
-            } catch (e: Exception) {
-                Log.e(TAG, "Engine init failed", e)
-                _engineState.value = EngineState.Error(e.message ?: "Không thể khởi tạo yt-dlp")
+                ensureEngineInitializedSync(context.applicationContext)
+            } finally {
+                isInitializing.set(false)
             }
         }
     }
@@ -73,8 +69,35 @@ class DownloadAllApp : Application() {
         const val CHANNEL_DOWNLOADS = "download_all_progress"
         const val CHANNEL_COMPLETED = "download_all_completed"
 
+        private val isInitializing = AtomicBoolean(false)
+        private val initLock = Any()
+
         private val _engineState = MutableStateFlow<EngineState>(EngineState.Initializing)
         val engineState: StateFlow<EngineState> = _engineState.asStateFlow()
+
+        fun ensureEngineInitializedSync(context: Context): Boolean {
+            if (_engineState.value is EngineState.Ready) return true
+            synchronized(initLock) {
+                if (_engineState.value is EngineState.Ready) return true
+                _engineState.value = EngineState.Initializing
+                return try {
+                    val appCtx = context.applicationContext
+                    YoutubeDL.getInstance().init(appCtx)
+                    FFmpeg.getInstance().init(appCtx)
+                    val version = runCatching {
+                        YoutubeDL.getInstance().version(appCtx) ?: "ready"
+                    }.getOrDefault("ready")
+                    _engineState.value = EngineState.Ready(version)
+                    true
+                } catch (t: Throwable) {
+                    Log.e(TAG, "Engine init failed", t)
+                    _engineState.value = EngineState.Error(
+                        t.message ?: t.javaClass.simpleName
+                    )
+                    false
+                }
+            }
+        }
 
         fun updateVersion(version: String) {
             _engineState.value = EngineState.Ready(version)

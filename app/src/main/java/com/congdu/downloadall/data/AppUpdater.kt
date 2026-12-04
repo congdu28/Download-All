@@ -2,7 +2,9 @@ package com.congdu.downloadall.data
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.congdu.downloadall.BuildConfig
 import kotlinx.coroutines.Dispatchers
@@ -28,6 +30,11 @@ sealed interface AppUpdateResult {
     data class Error(val message: String) : AppUpdateResult
 }
 
+enum class ApkInstallOutcome {
+    INSTALLER_OPENED,
+    NEED_INSTALL_PERMISSION
+}
+
 object AppUpdater {
 
     private const val LATEST_RELEASE_API = "https://api.github.com/repos/congdu28/Download-All/releases/latest"
@@ -43,6 +50,7 @@ object AppUpdater {
             }
 
             if (conn.responseCode != HttpURLConnection.HTTP_OK) {
+                conn.disconnect()
                 return@withContext AppUpdateResult.Error("Không thể kiểm tra cập nhật (HTTP ${conn.responseCode})")
             }
 
@@ -89,7 +97,7 @@ object AppUpdater {
                     tagName = tagName,
                     versionName = remoteVersion,
                     releaseNotes = releaseNotes,
-                    apkName = chosen.optString("name", "DownloadAll.apk"),
+                    apkName = chosen.optString("name", "DownloadAll-$tagName.apk"),
                     apkDownloadUrl = chosen.optString("browser_download_url", ""),
                     apkSizeBytes = chosen.optLong("size", 0L),
                     htmlUrl = htmlUrl
@@ -104,17 +112,33 @@ object AppUpdater {
         context: Context,
         release: AppReleaseInfo,
         onProgress: (Float) -> Unit
-    ): Result<Unit> = withContext(Dispatchers.IO) {
+    ): Result<ApkInstallOutcome> = withContext(Dispatchers.IO) {
         try {
-            val updatesDir = File(context.getExternalFilesDir("updates"), "").apply { mkdirs() }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                !context.packageManager.canRequestPackageInstalls()
+            ) {
+                withContext(Dispatchers.Main) {
+                    val permIntent = Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:${context.packageName}")
+                    ).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    context.startActivity(permIntent)
+                }
+                return@withContext Result.success(ApkInstallOutcome.NEED_INSTALL_PERMISSION)
+            }
+
+            val updatesDir = (context.getExternalFilesDir("updates") ?: File(context.cacheDir, "updates"))
+                .apply { mkdirs() }
             updatesDir.listFiles()?.forEach { it.delete() }
             val apkFile = File(updatesDir, release.apkName)
 
-            val conn = (URL(release.apkDownloadUrl).openConnection() as HttpURLConnection).apply {
-                instanceFollowRedirects = true
-                connectTimeout = 15_000
-                readTimeout = 30_000
-                setRequestProperty("User-Agent", "DownloadAll-Android/${BuildConfig.VERSION_NAME}")
+            val conn = openWithRedirects(release.apkDownloadUrl)
+            if (conn.responseCode !in 200..299) {
+                val code = conn.responseCode
+                conn.disconnect()
+                return@withContext Result.failure(IllegalStateException("Tải APK thất bại (HTTP $code)"))
             }
 
             val totalBytes = conn.contentLengthLong.takeIf { it > 0L } ?: release.apkSizeBytes
@@ -147,10 +171,34 @@ object AppUpdater {
                 }
                 context.startActivity(installIntent)
             }
-            Result.success(Unit)
+            Result.success(ApkInstallOutcome.INSTALLER_OPENED)
         } catch (e: Exception) {
             Result.failure(e)
         }
+    }
+
+    private fun openWithRedirects(startUrl: String, maxRedirects: Int = 5): HttpURLConnection {
+        var currentUrl = startUrl
+        repeat(maxRedirects) {
+            val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = false
+                connectTimeout = 15_000
+                readTimeout = 30_000
+                setRequestProperty("User-Agent", "DownloadAll-Android/${BuildConfig.VERSION_NAME}")
+            }
+            val code = conn.responseCode
+            if (code in 300..399) {
+                val location = conn.getHeaderField("Location")
+                conn.disconnect()
+                if (location.isNullOrBlank()) {
+                    throw IllegalStateException("Redirect thiếu Location header")
+                }
+                currentUrl = location
+            } else {
+                return conn
+            }
+        }
+        throw IllegalStateException("Quá nhiều lần chuyển hướng khi tải APK")
     }
 
     private fun isNewerVersion(remote: String, local: String): Boolean {

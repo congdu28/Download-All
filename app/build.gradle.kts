@@ -12,11 +12,20 @@ android {
         applicationId = "com.congdu.downloadall"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
 
         vectorDrawables {
             useSupportLibrary = true
+        }
+    }
+
+    signingConfigs {
+        create("release") {
+            storeFile = file("downloadall-release.jks")
+            storePassword = System.getenv("KEYSTORE_PASSWORD") ?: "downloadall2026"
+            keyAlias = System.getenv("KEY_ALIAS") ?: "downloadall"
+            keyPassword = System.getenv("KEY_PASSWORD") ?: "downloadall2026"
         }
     }
 
@@ -24,7 +33,7 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

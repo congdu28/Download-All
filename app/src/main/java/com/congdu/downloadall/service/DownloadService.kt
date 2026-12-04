@@ -73,10 +73,25 @@ class DownloadService : Service() {
 
             ACTION_START -> {
                 val url = intent.getStringExtra(EXTRA_URL)?.trim().orEmpty()
+                // Always enter foreground immediately on startForegroundService to avoid ANR/crash
+                startForegroundCompat(
+                    buildProgressNotification(
+                        title = "Đang chuẩn bị tải...",
+                        text = url.ifEmpty { "Download All" },
+                        progress = -1
+                    )
+                )
+
                 if (url.isEmpty()) {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf()
                     return START_NOT_STICKY
                 }
+
+                if (currentJob?.isActive == true) {
+                    return START_NOT_STICKY
+                }
+
                 val config = DownloadRequestConfig(
                     url = url,
                     mediaType = MediaType.entries.getOrElse(intent.getIntExtra(EXTRA_MEDIA_TYPE, 0)) { MediaType.VIDEO },
@@ -93,17 +108,7 @@ class DownloadService : Service() {
     }
 
     private fun startDownload(config: DownloadRequestConfig) {
-        if (currentJob?.isActive == true) {
-            return
-        }
         isCancelledFlag.set(false)
-
-        val initialNotification = buildProgressNotification(
-            title = "Đang chuẩn bị tải...",
-            text = config.url,
-            progress = -1
-        )
-        startForegroundCompat(initialNotification)
 
         DownloadStateHolder.updateState(
             DownloadTaskState.Running(
@@ -115,10 +120,17 @@ class DownloadService : Service() {
         )
 
         currentJob = serviceScope.launch {
-            val stagingDir = File(getExternalFilesDir("staging"), "job_${System.currentTimeMillis()}").apply {
-                mkdirs()
-            }
+            val baseDir = getExternalFilesDir("staging") ?: File(cacheDir, "staging")
+            val stagingDir = File(baseDir, "job_${System.currentTimeMillis()}").apply { mkdirs() }
             try {
+                if (!DownloadAllApp.ensureEngineInitializedSync(applicationContext)) {
+                    val err = (DownloadAllApp.engineState.value as? com.congdu.downloadall.EngineState.Error)?.message
+                        ?: "Không thể khởi tạo lõi yt-dlp"
+                    DownloadStateHolder.updateState(DownloadTaskState.Failed(err))
+                    showResultNotification("Tải thất bại", err)
+                    return@launch
+                }
+
                 val request = buildYoutubeDLRequest(config, stagingDir)
                 var lastNotifUpdate = 0L
 
@@ -175,12 +187,12 @@ class DownloadService : Service() {
                     DownloadStateHolder.notifyLibraryChanged()
                     showResultNotification("Tải hoàn tất", summary)
                 }
-            } catch (e: Exception) {
+            } catch (t: Throwable) {
                 if (isCancelledFlag.get()) {
                     DownloadStateHolder.updateState(DownloadTaskState.Cancelled)
                 } else {
-                    Log.e(TAG, "Download error", e)
-                    val rawMsg = e.message ?: "Lỗi không xác định khi tải"
+                    Log.e(TAG, "Download error", t)
+                    val rawMsg = t.message ?: "Lỗi không xác định khi tải"
                     val friendlyMsg = rawMsg.lines()
                         .lastOrNull { it.contains("ERROR:", ignoreCase = true) }
                         ?.trim()
@@ -200,7 +212,7 @@ class DownloadService : Service() {
         val request = YoutubeDLRequest(config.url)
         request.addOption("-o", File(stagingDir, "%(title).100B [%(id)s].%(ext)s").absolutePath)
         request.addOption("--no-mtime")
-        request.addOption("--restrict-filenames")
+        request.addOption("--windows-filenames")
 
         if (!config.downloadPlaylist) {
             request.addOption("--no-playlist")
@@ -211,14 +223,12 @@ class DownloadService : Service() {
                 request.addOption("-x")
                 request.addOption("--audio-format", config.audioFormat.ytDlpValue)
                 request.addOption("--audio-quality", "0")
-                request.addOption("--embed-thumbnail")
                 request.addOption("--add-metadata")
             }
 
             MediaType.VIDEO -> {
                 request.addOption("-f", config.videoQuality.formatSpec)
                 request.addOption("--merge-output-format", "mp4")
-                request.addOption("--remux-video", "mp4")
             }
         }
 
@@ -338,10 +348,13 @@ class DownloadService : Service() {
         }
 
         fun cancel(context: Context) {
-            val intent = Intent(context, DownloadService::class.java).apply {
-                action = ACTION_CANCEL
+            runCatching { YoutubeDL.getInstance().destroyProcessById(PROCESS_ID) }
+            runCatching {
+                val intent = Intent(context, DownloadService::class.java).apply {
+                    action = ACTION_CANCEL
+                }
+                context.startService(intent)
             }
-            context.startService(intent)
         }
     }
 }

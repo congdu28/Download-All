@@ -89,6 +89,7 @@ import com.congdu.downloadall.BuildConfig
 import com.congdu.downloadall.DownloadAllApp
 import com.congdu.downloadall.EngineState
 import com.congdu.downloadall.MainActivity
+import com.congdu.downloadall.data.ApkInstallOutcome
 import com.congdu.downloadall.data.AppReleaseInfo
 import com.congdu.downloadall.data.AppUpdateResult
 import com.congdu.downloadall.data.AppUpdater
@@ -251,8 +252,14 @@ fun MainScreen(
                     apkDownloadProgress = pct
                 }
                 isDownloadingApk = false
-                res.onSuccess {
-                    appUpdateMessage = "Đã tải xong! Chọn Cài đặt để cập nhật."
+                res.onSuccess { outcome ->
+                    appUpdateMessage = when (outcome) {
+                        ApkInstallOutcome.INSTALLER_OPENED -> "Đã tải xong! Chọn Cài đặt để cập nhật."
+                        ApkInstallOutcome.NEED_INSTALL_PERMISSION -> "Hãy bật quyền \"Cho phép từ nguồn này\", sau đó quay lại bấm Tải lần nữa."
+                    }
+                    if (outcome == ApkInstallOutcome.NEED_INSTALL_PERMISSION) {
+                        Toast.makeText(context, "Vui lòng cấp quyền cài đặt ứng dụng", Toast.LENGTH_LONG).show()
+                    }
                 }.onFailure { err ->
                     appUpdateMessage = "Lỗi tải APK: ${err.message}"
                     Toast.makeText(context, "Lỗi tải bản cập nhật", Toast.LENGTH_SHORT).show()
@@ -269,7 +276,16 @@ fun MainScreen(
                         AppLogoBadge(modifier = Modifier.size(38.dp))
                         Spacer(Modifier.width(12.dp))
                         Column {
-                            Text("Download All", fontWeight = FontWeight.ExtraBold)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Download All", fontWeight = FontWeight.ExtraBold)
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = "v${BuildConfig.VERSION_NAME}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 val (dotColor, statusText) = when (val st = engineState) {
                                     is EngineState.Initializing -> Color(0xFFF59E0B) to "Đang khởi tạo..."
@@ -379,7 +395,10 @@ fun MainScreen(
                             }
                         },
                         onCancelDownload = { DownloadService.cancel(context) },
-                        onOpenLibrary = { selectedTab = 1 }
+                        onOpenLibrary = { selectedTab = 1 },
+                        onRetryEngineInit = {
+                            (context.applicationContext as? DownloadAllApp)?.initEngineAsync(context.applicationContext)
+                        }
                     )
 
                     1 -> LibraryTab(
@@ -539,7 +558,8 @@ private fun DownloadTab(
     downloadState: DownloadTaskState,
     onStartDownload: () -> Unit,
     onCancelDownload: () -> Unit,
-    onOpenLibrary: () -> Unit
+    onOpenLibrary: () -> Unit,
+    onRetryEngineInit: () -> Unit
 ) {
     val clipboard = LocalClipboardManager.current
     val isRunning = downloadState is DownloadTaskState.Running
@@ -732,6 +752,26 @@ private fun DownloadTab(
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
+                    }
+                }
+            }
+        }
+
+        // Engine error recovery card (if yt-dlp failed to unpack)
+        if (engineState is EngineState.Error) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("Không thể khởi tạo lõi tải", fontWeight = FontWeight.Bold)
+                    Text(engineState.message, style = MaterialTheme.typography.bodySmall)
+                    Button(onClick = onRetryEngineInit) {
+                        Text("Thử khởi tạo lại")
                     }
                 }
             }

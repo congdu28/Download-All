@@ -52,10 +52,10 @@ object CookieStorage {
         return file.exists() && file.length() > 40
     }
 
-    fun getSavedDomains(context: Context): List<String> {
+    fun getSavedDomains(context: Context): List<String> = runCatching {
         val file = getCookiesFile(context)
         if (!file.exists()) return emptyList()
-        return file.readLines()
+        file.readLines()
             .filter { it.isNotBlank() && !it.startsWith("#") }
             .mapNotNull { line ->
                 val parts = line.split("\t")
@@ -63,7 +63,7 @@ object CookieStorage {
             }
             .distinct()
             .sorted()
-    }
+    }.getOrDefault(emptyList())
 
     /**
      * Reads cookies from Android WebView CookieManager for [platform] and merges them into
@@ -127,9 +127,11 @@ object CookieStorage {
     }
 
     fun clearCookies(context: Context) {
-        getCookiesFile(context).delete()
-        val cm = CookieManager.getInstance()
-        cm.removeAllCookies(null)
-        cm.flush()
+        runCatching { getCookiesFile(context).delete() }
+        runCatching {
+            val cm = CookieManager.getInstance()
+            cm.removeAllCookies(null)
+            cm.flush()
+        }
     }
 }
