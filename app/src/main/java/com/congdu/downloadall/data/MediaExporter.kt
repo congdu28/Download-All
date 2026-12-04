@@ -41,17 +41,24 @@ object MediaExporter {
         for (file in files) {
             val ext = file.extension.lowercase()
             val kind = when {
-                ext in imageExtensions || preferredMediaType == MediaType.IMAGE -> SavedMediaKind.IMAGE
-                ext in audioExtensions || (preferredMediaType == MediaType.AUDIO && ext !in videoExtensions) -> SavedMediaKind.AUDIO
+                preferredMediaType == MediaType.IMAGE || ext in imageExtensions -> SavedMediaKind.IMAGE
+                // CRITICAL: When user explicitly downloads Audio, ALWAYS save as Audio (even if YouTube Opus is in a .webm container!)
+                preferredMediaType == MediaType.AUDIO -> SavedMediaKind.AUDIO
+                ext in audioExtensions -> SavedMediaKind.AUDIO
                 else -> SavedMediaKind.VIDEO
             }
-            val mimeType = MimeTypeMap.getSingleton()
-                .getMimeTypeFromExtension(ext)
-                ?: when (kind) {
-                    SavedMediaKind.IMAGE -> "image/jpeg"
-                    SavedMediaKind.AUDIO -> "audio/*"
-                    SavedMediaKind.VIDEO -> "video/mp4"
-                }
+            val mimeType = when {
+                kind == SavedMediaKind.AUDIO && ext == "webm" -> "audio/webm"
+                kind == SavedMediaKind.AUDIO && ext == "m4a" -> "audio/mp4"
+                kind == SavedMediaKind.AUDIO && ext == "mp3" -> "audio/mpeg"
+                kind == SavedMediaKind.AUDIO && ext == "opus" -> "audio/ogg"
+                else -> MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+                    ?: when (kind) {
+                        SavedMediaKind.IMAGE -> "image/jpeg"
+                        SavedMediaKind.AUDIO -> "audio/mp4"
+                        SavedMediaKind.VIDEO -> "video/mp4"
+                    }
+            }
 
             var savedName: String? = null
             if (storage.mode == StorageMode.CUSTOM && storage.customTreeUri != null) {

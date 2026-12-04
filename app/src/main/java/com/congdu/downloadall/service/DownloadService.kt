@@ -187,6 +187,12 @@ class DownloadService : Service() {
                     return@launch
                 }
 
+                // CRITICAL: If user selected AUDIO mode but source only served a muxed MP4/MKV/MOV video
+                // (e.g., Facebook, Instagram, Threads, X, or YouTube fallback), strip video & extract pure M4A audio!
+                if (config.mediaType == MediaType.AUDIO) {
+                    ensurePureAudioInStaging(stagingDir, reportProgress)
+                }
+
                 DownloadStateHolder.updateState(
                     DownloadTaskState.Running(
                         url = config.url,
@@ -452,6 +458,25 @@ class DownloadService : Service() {
         }
 
         return request
+    }
+
+    private fun ensurePureAudioInStaging(
+        stagingDir: File,
+        reportProgress: (Float, Long, String) -> Unit
+    ) {
+        val videoContainerExts = setOf("mp4", "mov", "3gp", "m4v")
+        val files = stagingDir.listFiles()?.filter { it.isFile && it.length() > 1024 }.orEmpty()
+        for (file in files) {
+            val ext = file.extension.lowercase()
+            if (ext in videoContainerExts) {
+                reportProgress(96f, 0L, "Đang tách riêng luồng âm thanh (M4A)...")
+                val m4aOut = File(stagingDir, "${file.nameWithoutExtension}.m4a")
+                val extracted = AndroidMediaMuxer.extractAudioTrackToM4a(file, m4aOut)
+                if (extracted) {
+                    runCatching { file.delete() }
+                }
+            }
+        }
     }
 
     private fun isYouTubeUrl(url: String): Boolean {

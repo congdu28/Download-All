@@ -1,10 +1,8 @@
 package com.congdu.downloadall.ui
 
+import android.os.Build
 import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
@@ -13,6 +11,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -47,21 +48,22 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -74,7 +76,96 @@ import com.congdu.downloadall.ui.theme.BrandCyan
 import com.congdu.downloadall.ui.theme.BrandEmerald
 import com.congdu.downloadall.ui.theme.BrandPink
 import com.congdu.downloadall.ui.theme.BrandViolet
-import kotlinx.coroutines.isActive
+import kotlin.math.roundToInt
+
+/**
+ * Reusable custom playback speed slider dialog (0.25x -> 3.00x, step 0.05x) + quick presets,
+ * shared by both Music Player and Video Player!
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun PlaybackSpeedSliderDialog(
+    currentSpeed: Float,
+    accentColor: Color,
+    onSpeedChanged: (Float) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var sliderVal by remember(currentSpeed) { mutableFloatStateOf(currentSpeed.coerceIn(0.25f, 3.0f)) }
+    val presets = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Tốc độ phát", fontWeight = FontWeight.Bold)
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = accentColor.copy(alpha = 0.2f)
+                ) {
+                    Text(
+                        text = formatSpeedLabel(sliderVal),
+                        color = accentColor,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Slider(
+                    value = sliderVal,
+                    onValueChange = { raw ->
+                        val snapped = (raw * 20f).roundToInt() / 20f
+                        sliderVal = snapped.coerceIn(0.25f, 3.0f)
+                        onSpeedChanged(sliderVal)
+                    },
+                    valueRange = 0.25f..3.0f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = accentColor,
+                        activeTrackColor = accentColor
+                    )
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("0.25x", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("1.0x", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("3.0x", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    presets.forEach { preset ->
+                        FilterChip(
+                            selected = kotlin.math.abs(sliderVal - preset) < 0.02f,
+                            onClick = {
+                                sliderVal = preset
+                                onSpeedChanged(preset)
+                            },
+                            label = { Text(formatSpeedLabel(preset), fontWeight = FontWeight.SemiBold) }
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Xong", fontWeight = FontWeight.Bold) }
+        }
+    )
+}
+
+fun formatSpeedLabel(speed: Float): String {
+    val rounded = (speed * 100f).roundToInt() / 100f
+    return when {
+        rounded % 1f == 0f -> "${rounded.toInt()}.0x"
+        (rounded * 10f) % 1f == 0f -> "${"%.1f".format(rounded)}x"
+        else -> "${"%.2f".format(rounded)}x"
+    }
+}
 
 /**
  * Persistent floating Mini Player docked above the bottom NavigationBar whenever music is active.
@@ -116,7 +207,6 @@ fun MusicMiniPlayerBar(
                     .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Miniature album art
                 Box(
                     modifier = Modifier
                         .size(40.dp)
@@ -194,8 +284,8 @@ fun MusicMiniPlayerBar(
 }
 
 /**
- * Full-screen Real Music Player with rotating vinyl disc, embedded album art, Audio Focus,
- * Shuffle, 3-state Repeat, Playback Speed, Sleep Timer, and Playlist Queue!
+ * Redesigned Full-Screen Real Music Player with full-bleed blurred thumbnail backdrop,
+ * sharp rounded album artwork card, custom speed slider (0.25x-3.0x), Shuffle, Repeat, Timer & Queue!
  */
 @Composable
 fun FullMusicPlayerOverlay(
@@ -223,66 +313,17 @@ fun FullMusicPlayerOverlay(
         }
     }
 
-    // Smooth continuous vinyl rotation that pauses cleanly at current angle
-    val rotation = remember { Animatable(0f) }
-    LaunchedEffect(state.isPlaying) {
-        while (state.isPlaying && isActive) {
-            val start = rotation.value % 360f
-            rotation.snapTo(start)
-            rotation.animateTo(
-                targetValue = start + 360f,
-                animationSpec = tween(durationMillis = 18_000, easing = LinearEasing)
-            )
-        }
-    }
-
     BackHandler { onMinimize() }
 
-    // Speed Picker Dialog
     if (showSpeedDialog) {
-        val speeds = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
-        AlertDialog(
-            onDismissRequest = { showSpeedDialog = false },
-            title = { Text("Tốc độ phát nhạc", fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    speeds.forEach { spd ->
-                        val selected = kotlin.math.abs(state.playbackSpeed - spd) < 0.01f
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable {
-                                    MusicPlayerController.setPlaybackSpeed(context, spd)
-                                    showSpeedDialog = false
-                                },
-                            color = if (selected) BrandViolet.copy(alpha = 0.22f) else Color.Transparent
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = if (spd == 1.0f) "1.0x (Bình thường)" else "${spd}x",
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (selected) BrandViolet else MaterialTheme.colorScheme.onSurface
-                                )
-                                if (selected) {
-                                    Text("✓", color = BrandViolet, fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showSpeedDialog = false }) { Text("Đóng") }
-            }
+        PlaybackSpeedSliderDialog(
+            currentSpeed = state.playbackSpeed,
+            accentColor = BrandPink,
+            onSpeedChanged = { MusicPlayerController.setPlaybackSpeed(context, it) },
+            onDismiss = { showSpeedDialog = false }
         )
     }
 
-    // Sleep Timer Dialog
     if (showTimerDialog) {
         val options = listOf(0 to "Tắt hẹn giờ", 10 to "10 phút", 15 to "15 phút", 30 to "30 phút", 60 to "60 phút")
         AlertDialog(
@@ -316,7 +357,6 @@ fun FullMusicPlayerOverlay(
         )
     }
 
-    // Queue / Playlist Dialog
     if (showQueueDialog) {
         AlertDialog(
             onDismissRequest = { showQueueDialog = false },
@@ -377,36 +417,80 @@ fun FullMusicPlayerOverlay(
         )
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color(0xFF231144), Color(0xFF121629), Color(0xFF070911))
-                )
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Layer 1: Full-bleed Blurred Thumbnail Background (Apple Music / Spotify Canvas style)
+        val art = state.albumArt
+        if (art != null) {
+            val blurModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                Modifier
+                    .fillMaxSize()
+                    .blur(30.dp)
+            } else {
+                Modifier.fillMaxSize()
+            }
+            Image(
+                bitmap = art.asImageBitmap(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = blurModifier
             )
-    ) {
+            // Rich atmospheric dark gradient overlay so UI controls always have crisp readability
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0.0f to Color(0x99080A14),
+                                0.45f to Color(0xBD0A0D19),
+                                0.78f to Color(0xE8070911),
+                                1.0f to Color(0xFA05070D)
+                            )
+                        )
+                    )
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color(0xFF231144), Color(0xFF111827), Color(0xFF060810))
+                        )
+                    )
+            )
+        }
+
+        // Layer 2: Foreground Music Player Content
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 10.dp),
+                .padding(horizontal = 22.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // 1. Top Bar (Minimize to Mini Player, Counter, Share, Open External)
+            // Top Bar
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = onMinimize) {
-                    Icon(
-                        imageVector = AppVectorIcons.ChevronDown,
-                        contentDescription = "Thu nhỏ",
-                        tint = Color.White,
-                        modifier = Modifier.size(28.dp)
-                    )
+                Surface(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onMinimize),
+                    color = Color.White.copy(alpha = 0.12f)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = AppVectorIcons.ChevronDown,
+                            contentDescription = "Thu nhỏ",
+                            tint = Color.White,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
                 }
                 Column(
                     modifier = Modifier.weight(1f),
@@ -415,9 +499,9 @@ fun FullMusicPlayerOverlay(
                     Text(
                         text = "ĐANG PHÁT NHẠC",
                         color = Color.White.copy(alpha = 0.65f),
-                        fontSize = 11.sp,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.sp
+                        letterSpacing = 1.2.sp
                     )
                     Text(
                         text = "Bài ${state.currentIndex + 1} / ${state.playlist.size}",
@@ -434,61 +518,36 @@ fun FullMusicPlayerOverlay(
                 }
             }
 
-            // 2. Rotating Vinyl / Album Artwork Disc
+            // Sharp Elevated Rounded Square Thumbnail Artwork Card
             Box(
                 modifier = Modifier
-                    .size(240.dp)
-                    .graphicsLayer { rotationZ = rotation.value }
-                    .clip(CircleShape)
-                    .background(
-                        Brush.radialGradient(
-                            listOf(Color(0xFF2E1065), Color(0xFF0F172A), Color(0xFF020617))
-                        )
-                    )
-                    .border(3.dp, Brush.linearGradient(listOf(BrandCyan, BrandViolet, BrandPink)), CircleShape),
+                    .size(268.dp)
+                    .shadow(22.dp, RoundedCornerShape(26.dp))
+                    .clip(RoundedCornerShape(26.dp))
+                    .background(Brush.linearGradient(listOf(BrandViolet, BrandPink, BrandBlue)))
+                    .border(1.5.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(26.dp)),
                 contentAlignment = Alignment.Center
             ) {
-                val art = state.albumArt
                 if (art != null) {
                     Image(
                         bitmap = art.asImageBitmap(),
-                        contentDescription = "Ảnh bìa",
+                        contentDescription = "Ảnh bìa bài hát",
                         contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(8.dp)
-                            .clip(CircleShape)
+                        modifier = Modifier.fillMaxSize()
                     )
                 } else {
-                    Box(
-                        modifier = Modifier
-                            .size(164.dp)
-                            .clip(CircleShape)
-                            .background(Brush.linearGradient(listOf(BrandViolet, BrandPink, BrandBlue))),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = AppVectorIcons.Music,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(64.dp)
-                        )
-                    }
+                    Icon(
+                        imageVector = AppVectorIcons.Music,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(84.dp)
+                    )
                 }
-                // Vinyl spindle center dot
-                Box(
-                    modifier = Modifier
-                        .size(24.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF0B0E18))
-                        .border(2.dp, Color.White.copy(alpha = 0.6f), CircleShape)
-                )
             }
 
-            // 3. Track Title, Artist & Active Status Chips
+            // Track Info Block (clean editorial left-aligned style)
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
@@ -497,29 +556,47 @@ fun FullMusicPlayerOverlay(
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.ExtraBold,
                     maxLines = 1,
-                    textAlign = TextAlign.Center,
                     modifier = Modifier
                         .fillMaxWidth()
                         .basicMarquee()
                 )
-                Text(
-                    text = "${state.artist} • ${Formatter.formatShortFileSize(context, currentItem.sizeBytes)}",
-                    color = Color.White.copy(alpha = 0.68f),
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = state.artist,
+                        color = Color.White.copy(alpha = 0.78f),
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = Color.White.copy(alpha = 0.14f)
+                    ) {
+                        val extLabel = currentItem.displayName.substringAfterLast('.', "M4A").uppercase()
+                        Text(
+                            text = "$extLabel • ${Formatter.formatShortFileSize(context, currentItem.sizeBytes)}",
+                            color = Color.White.copy(alpha = 0.9f),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
 
-                // Active Speed / Sleep Timer Badges
                 if (state.playbackSpeed != 1.0f || state.sleepTimerRemainingSec > 0L) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (state.playbackSpeed != 1.0f) {
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
-                                color = BrandCyan.copy(alpha = 0.2f)
+                                color = BrandCyan.copy(alpha = 0.22f)
                             ) {
                                 Text(
-                                    text = "Tốc độ ${state.playbackSpeed}x",
+                                    text = "Tốc độ ${formatSpeedLabel(state.playbackSpeed)}",
                                     color = BrandCyan,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
@@ -530,7 +607,7 @@ fun FullMusicPlayerOverlay(
                         if (state.sleepTimerRemainingSec > 0L) {
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
-                                color = BrandEmerald.copy(alpha = 0.2f)
+                                color = BrandEmerald.copy(alpha = 0.22f)
                             ) {
                                 Text(
                                     text = "Tắt sau ${formatSeconds(state.sleepTimerRemainingSec)}",
@@ -549,10 +626,10 @@ fun FullMusicPlayerOverlay(
                 }
             }
 
-            // 4. Seekbar + Main Controls + Pro Tool Bar
+            // Seekbar + Transport Controls + Glass Pro Toolbar
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 val safeDuration = state.durationMs.coerceAtLeast(1)
                 Slider(
@@ -567,9 +644,9 @@ fun FullMusicPlayerOverlay(
                     },
                     valueRange = 0f..safeDuration.toFloat(),
                     colors = SliderDefaults.colors(
-                        thumbColor = BrandPink,
-                        activeTrackColor = BrandViolet,
-                        inactiveTrackColor = Color.White.copy(alpha = 0.22f)
+                        thumbColor = Color.White,
+                        activeTrackColor = BrandPink,
+                        inactiveTrackColor = Color.White.copy(alpha = 0.24f)
                     )
                 )
 
@@ -577,11 +654,11 @@ fun FullMusicPlayerOverlay(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(formatMillis(sliderPos), color = Color.White, fontSize = 12.sp)
-                    Text(formatMillis(state.durationMs), color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp)
+                    Text(formatMillis(sliderPos), color = Color.White.copy(alpha = 0.9f), fontSize = 12.sp)
+                    Text(formatMillis(state.durationMs), color = Color.White.copy(alpha = 0.65f), fontSize = 12.sp)
                 }
 
-                // Main Transport Row: Shuffle | Prev | Play/Pause | Next | Repeat
+                // Transport Row: Shuffle | Prev | Play/Pause | Next | Repeat
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -591,7 +668,7 @@ fun FullMusicPlayerOverlay(
                         Icon(
                             imageVector = AppVectorIcons.Shuffle,
                             contentDescription = "Ngẫu nhiên",
-                            tint = if (state.shuffleEnabled) BrandCyan else Color.White.copy(alpha = 0.45f),
+                            tint = if (state.shuffleEnabled) BrandCyan else Color.White.copy(alpha = 0.5f),
                             modifier = Modifier.size(22.dp)
                         )
                     }
@@ -601,13 +678,14 @@ fun FullMusicPlayerOverlay(
                             imageVector = AppVectorIcons.SkipPrevious,
                             contentDescription = "Bài trước",
                             tint = Color.White,
-                            modifier = Modifier.size(34.dp)
+                            modifier = Modifier.size(36.dp)
                         )
                     }
 
                     Box(
                         modifier = Modifier
-                            .size(68.dp)
+                            .size(70.dp)
+                            .shadow(14.dp, CircleShape)
                             .clip(CircleShape)
                             .background(Brush.linearGradient(listOf(BrandViolet, BrandPink)))
                             .clickable { MusicPlayerController.togglePlayPause(context) },
@@ -624,7 +702,7 @@ fun FullMusicPlayerOverlay(
                                 imageVector = if (state.isPlaying) AppVectorIcons.Pause else Icons.Default.PlayArrow,
                                 contentDescription = if (state.isPlaying) "Tạm dừng" else "Phát",
                                 tint = Color.White,
-                                modifier = Modifier.size(36.dp)
+                                modifier = Modifier.size(38.dp)
                             )
                         }
                     }
@@ -634,7 +712,7 @@ fun FullMusicPlayerOverlay(
                             imageVector = AppVectorIcons.SkipNext,
                             contentDescription = "Bài tiếp",
                             tint = Color.White,
-                            modifier = Modifier.size(34.dp)
+                            modifier = Modifier.size(36.dp)
                         )
                     }
 
@@ -643,7 +721,7 @@ fun FullMusicPlayerOverlay(
                             Icon(
                                 imageVector = AppVectorIcons.Repeat,
                                 contentDescription = "Lặp lại",
-                                tint = if (state.repeatMode != RepeatMode.OFF) BrandPink else Color.White.copy(alpha = 0.45f),
+                                tint = if (state.repeatMode != RepeatMode.OFF) BrandPink else Color.White.copy(alpha = 0.5f),
                                 modifier = Modifier.size(22.dp)
                             )
                         }
@@ -661,11 +739,11 @@ fun FullMusicPlayerOverlay(
                     }
                 }
 
-                // Pro Toolbar: -10s | Speed | Timer | Queue | +10s
+                // Frosted Glass Pro Toolbar
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    color = Color.White.copy(alpha = 0.08f)
+                    shape = RoundedCornerShape(18.dp),
+                    color = Color.White.copy(alpha = 0.10f)
                 ) {
                     Row(
                         modifier = Modifier
@@ -680,7 +758,7 @@ fun FullMusicPlayerOverlay(
 
                         PlayerToolPill(
                             icon = AppVectorIcons.Speed,
-                            label = "${state.playbackSpeed}x",
+                            label = formatSpeedLabel(state.playbackSpeed),
                             active = state.playbackSpeed != 1.0f,
                             onClick = { showSpeedDialog = true }
                         )
@@ -727,12 +805,12 @@ private fun PlayerToolPill(
         Icon(
             imageVector = icon,
             contentDescription = label,
-            tint = if (active) BrandCyan else Color.White.copy(alpha = 0.85f),
+            tint = if (active) BrandCyan else Color.White.copy(alpha = 0.88f),
             modifier = Modifier.size(18.dp)
         )
         Text(
             text = label,
-            color = if (active) BrandCyan else Color.White.copy(alpha = 0.78f),
+            color = if (active) BrandCyan else Color.White.copy(alpha = 0.8f),
             fontSize = 10.sp,
             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
         )

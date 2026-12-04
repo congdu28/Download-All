@@ -3,21 +3,24 @@ package com.congdu.downloadall.ui
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.SurfaceTexture
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.media.MediaPlayer
 import android.net.Uri
-import android.view.Gravity
+import android.view.Surface
+import android.view.TextureView
 import android.view.ViewGroup
-import android.widget.FrameLayout
-import android.widget.VideoView
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -25,11 +28,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -63,6 +66,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -74,6 +78,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -84,6 +89,7 @@ import com.congdu.downloadall.ui.theme.BrandCyan
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 @Composable
 fun InAppMediaPlayerOverlay(
@@ -105,39 +111,559 @@ fun InAppMediaPlayerOverlay(
     val hasPrev = currentIndex > 0
     val hasNext = currentIndex < playlist.lastIndex
 
-    BackHandler { onDismiss() }
+    key(currentItem.uri) {
+        when (currentItem.kind) {
+            SavedMediaKind.VIDEO -> VideoPlayerWithPipOverlay(
+                item = currentItem,
+                indexLabel = if (playlist.size > 1) "${currentIndex + 1}/${playlist.size}" else null,
+                hasPrev = hasPrev,
+                hasNext = hasNext,
+                onPrev = { if (hasPrev) currentIndex-- },
+                onNext = { if (hasNext) currentIndex++ },
+                onShare = { onShare(currentItem) },
+                onOpenExternal = { onOpenExternal(currentItem) },
+                onClose = onDismiss
+            )
 
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = Color(0xFF05070D)
-    ) {
-        key(currentItem.uri) {
-            when (currentItem.kind) {
-                SavedMediaKind.VIDEO -> VideoPlayerBody(
-                    item = currentItem,
-                    indexLabel = if (playlist.size > 1) "${currentIndex + 1}/${playlist.size}" else null,
-                    hasPrev = hasPrev,
-                    hasNext = hasNext,
-                    onPrev = { if (hasPrev) currentIndex-- },
-                    onNext = { if (hasNext) currentIndex++ },
-                    onShare = { onShare(currentItem) },
-                    onOpenExternal = { onOpenExternal(currentItem) },
-                    onClose = onDismiss
+            SavedMediaKind.IMAGE -> {
+                BackHandler { onDismiss() }
+                Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF05070D)) {
+                    ImageViewerBody(
+                        item = currentItem,
+                        indexLabel = if (playlist.size > 1) "${currentIndex + 1}/${playlist.size}" else null,
+                        hasPrev = hasPrev,
+                        hasNext = hasNext,
+                        onPrev = { if (hasPrev) currentIndex-- },
+                        onNext = { if (hasNext) currentIndex++ },
+                        onShare = { onShare(currentItem) },
+                        onOpenExternal = { onOpenExternal(currentItem) },
+                        onClose = onDismiss
+                    )
+                }
+            }
+
+            SavedMediaKind.AUDIO -> onDismiss()
+        }
+    }
+}
+
+/**
+ * Hardware-accelerated TextureView + MediaPlayer Video Player supporting:
+ * - Seamless Full-Screen <-> Draggable Floating In-App PiP transition without restarting playback!
+ * - Custom Speed Slider (0.25x - 3.00x)
+ * - Proper Android AudioFocus so external apps never overlap audio
+ */
+@Composable
+private fun VideoPlayerWithPipOverlay(
+    item: DownloadedMediaItem,
+    indexLabel: String?,
+    hasPrev: Boolean,
+    hasNext: Boolean,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
+    onShare: () -> Unit,
+    onOpenExternal: () -> Unit,
+    onClose: () -> Unit
+) {
+    val context = LocalContext.current
+    var mediaPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
+    var activeSurface by remember { mutableStateOf<Surface?>(null) }
+
+    var isPrepared by remember { mutableStateOf(false) }
+    var isPlaying by remember { mutableStateOf(false) }
+    var durationMs by remember { mutableIntStateOf(0) }
+    var positionMs by remember { mutableIntStateOf(0) }
+    var videoAspectRatio by remember { mutableFloatStateOf(16f / 9f) }
+    var playbackSpeed by remember { mutableFloatStateOf(1.0f) }
+
+    var isSeeking by remember { mutableStateOf(false) }
+    var showControls by remember { mutableStateOf(true) }
+    var showSpeedDialog by remember { mutableStateOf(false) }
+    var errorText by remember { mutableStateOf<String?>(null) }
+
+    // Floating PiP state
+    var isPipMode by remember { mutableStateOf(false) }
+    var pipOffsetX by remember { mutableFloatStateOf(0f) }
+    var pipOffsetY by remember { mutableFloatStateOf(0f) }
+
+    // Pressing system Back in full-screen minimizes to floating PiP (user can dismiss PiP anytime with X!)
+    BackHandler(enabled = !isPipMode) {
+        isPipMode = true
+    }
+
+    // Create & manage MediaPlayer + AudioFocus cleanly across Full-Screen and PiP transitions
+    DisposableEffect(item.uri) {
+        val am = context.getSystemService(AudioManager::class.java)
+        val focusReq = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                    .build()
+            )
+            .setOnAudioFocusChangeListener { change ->
+                if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+                    runCatching {
+                        if (mediaPlayer?.isPlaying == true) mediaPlayer?.pause()
+                    }
+                    isPlaying = false
+                }
+            }
+            .build()
+        runCatching { am?.requestAudioFocus(focusReq) }
+
+        val mp = MediaPlayer()
+        mediaPlayer = mp
+        runCatching {
+            mp.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                    .build()
+            )
+            mp.setDataSource(context, item.uri)
+            mp.setOnVideoSizeChangedListener { _, w, h ->
+                if (w > 0 && h > 0) {
+                    videoAspectRatio = (w.toFloat() / h.toFloat()).coerceIn(0.45f, 2.4f)
+                }
+            }
+            mp.setOnPreparedListener { player ->
+                isPrepared = true
+                durationMs = player.duration.coerceAtLeast(0)
+                activeSurface?.let { runCatching { player.setSurface(it) } }
+                player.start()
+                isPlaying = true
+            }
+            mp.setOnCompletionListener {
+                isPlaying = false
+                positionMs = durationMs
+                showControls = true
+            }
+            mp.setOnErrorListener { _, _, _ ->
+                errorText = "Không thể phát định dạng video này trong app. Bạn có thể mở bằng ứng dụng ngoài."
+                isPrepared = true
+                isPlaying = false
+                showControls = true
+                true
+            }
+            mp.prepareAsync()
+        }.onFailure { err ->
+            errorText = err.message ?: "Lỗi mở tệp video"
+            isPrepared = true
+        }
+
+        onDispose {
+            runCatching {
+                if (mp.isPlaying) mp.stop()
+                mp.release()
+            }
+            runCatching { activeSurface?.release() }
+            runCatching { am?.abandonAudioFocusRequest(focusReq) }
+            mediaPlayer = null
+            activeSurface = null
+        }
+    }
+
+    LaunchedEffect(isPlaying, isPrepared, isSeeking) {
+        while (isPrepared && isPlaying && !isSeeking) {
+            runCatching {
+                mediaPlayer?.let { mp ->
+                    if (mp.isPlaying) {
+                        positionMs = mp.currentPosition.coerceAtLeast(0)
+                    }
+                }
+            }
+            delay(250)
+        }
+    }
+
+    if (showSpeedDialog) {
+        PlaybackSpeedSliderDialog(
+            currentSpeed = playbackSpeed,
+            accentColor = BrandCyan,
+            onSpeedChanged = { newSpeed ->
+                playbackSpeed = newSpeed
+                runCatching {
+                    mediaPlayer?.let { mp ->
+                        val wasPlaying = mp.isPlaying
+                        mp.playbackParams = mp.playbackParams.setSpeed(newSpeed)
+                        if (!wasPlaying && mp.isPlaying) mp.pause()
+                    }
+                }
+            },
+            onDismiss = { showSpeedDialog = false }
+        )
+    }
+
+    val togglePlayPause: () -> Unit = {
+        val mp = mediaPlayer
+        if (mp != null && isPrepared && errorText == null) {
+            if (isPlaying) {
+                runCatching { mp.pause() }
+                isPlaying = false
+            } else {
+                runCatching {
+                    mp.start()
+                    if (playbackSpeed != 1.0f) {
+                        mp.playbackParams = mp.playbackParams.setSpeed(playbackSpeed)
+                    }
+                }
+                isPlaying = true
+            }
+        }
+    }
+
+    // Shared TextureView composable that smoothly re-attaches surface across Full-Screen & PiP
+    val videoSurface: @Composable (Modifier) -> Unit = { surfaceModifier ->
+        AndroidView(
+            modifier = surfaceModifier,
+            factory = { ctx ->
+                TextureView(ctx).apply {
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                    surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                        private var localSurface: Surface? = null
+
+                        override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
+                            val s = Surface(st)
+                            localSurface = s
+                            activeSurface = s
+                            runCatching { mediaPlayer?.setSurface(s) }
+                        }
+
+                        override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) = Unit
+
+                        override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
+                            val s = localSurface
+                            if (s != null && activeSurface === s) {
+                                runCatching { mediaPlayer?.setSurface(null) }
+                                activeSurface = null
+                            }
+                            runCatching { s?.release() }
+                            localSurface = null
+                            return true
+                        }
+
+                        override fun onSurfaceTextureUpdated(st: SurfaceTexture) = Unit
+                    }
+                }
+            }
+        )
+    }
+
+    if (isPipMode) {
+        // Floating Draggable PiP Window — does NOT block interaction with the app behind it!
+        Box(modifier = Modifier.fillMaxSize()) {
+            val pipWidth = if (videoAspectRatio < 0.85f) 142.dp else 216.dp
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
+                    .padding(end = 14.dp, bottom = 92.dp)
+                    .offset { IntOffset(pipOffsetX.roundToInt(), pipOffsetY.roundToInt()) }
+                    .width(pipWidth)
+                    .aspectRatio(videoAspectRatio.coerceIn(0.62f, 1.85f))
+                    .shadow(16.dp, RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color.Black)
+                    .border(1.5.dp, BrandCyan.copy(alpha = 0.85f), RoundedCornerShape(14.dp))
+                    .pointerInput(Unit) {
+                        detectDragGestures { change, dragAmount ->
+                            change.consume()
+                            pipOffsetX += dragAmount.x
+                            pipOffsetY += dragAmount.y
+                        }
+                    }
+                    .clickable {
+                        isPipMode = false
+                        showControls = true
+                    }
+            ) {
+                videoSurface(Modifier.fillMaxSize())
+
+                // Subtle top/bottom scrim for crisp PiP buttons
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.Black.copy(alpha = 0.45f),
+                                    Color.Transparent,
+                                    Color.Black.copy(alpha = 0.55f)
+                                )
+                            )
+                        )
                 )
 
-                SavedMediaKind.IMAGE -> ImageViewerBody(
-                    item = currentItem,
-                    indexLabel = if (playlist.size > 1) "${currentIndex + 1}/${playlist.size}" else null,
-                    hasPrev = hasPrev,
-                    hasNext = hasNext,
-                    onPrev = { if (hasPrev) currentIndex-- },
-                    onNext = { if (hasNext) currentIndex++ },
-                    onShare = { onShare(currentItem) },
-                    onOpenExternal = { onOpenExternal(currentItem) },
-                    onClose = onDismiss
-                )
+                // Top-left Expand badge
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp),
+                    shape = RoundedCornerShape(6.dp),
+                    color = Color.Black.copy(alpha = 0.6f)
+                ) {
+                    Text(
+                        text = "Phóng to",
+                        color = Color.White,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
 
-                SavedMediaKind.AUDIO -> onDismiss()
+                // Top-right Close (X) button so user can dismiss PiP anytime
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.72f))
+                        .clickable(onClick = onClose),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Tắt PiP",
+                        tint = Color.White,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+
+                // Center Play/Pause button in PiP
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 6.dp)
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.7f))
+                        .clickable(onClick = togglePlayPause),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (isPlaying) AppVectorIcons.Pause else Icons.Default.PlayArrow,
+                        contentDescription = if (isPlaying) "Tạm dừng" else "Phát",
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        }
+    } else {
+        // Full-Screen Cinema Video Mode
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) { showControls = !showControls }
+        ) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .fillMaxWidth()
+                    .aspectRatio(videoAspectRatio)
+            ) {
+                videoSurface(Modifier.fillMaxSize())
+            }
+
+            if (!isPrepared) {
+                CircularProgressIndicator(
+                    modifier = Modifier.align(Alignment.Center),
+                    color = BrandCyan
+                )
+            }
+
+            errorText?.let { err ->
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(err, color = Color.White, textAlign = TextAlign.Center)
+                    TextButton(onClick = onOpenExternal) {
+                        Text("Mở bằng trình phát ngoài", color = BrandCyan, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
+            AnimatedVisibility(
+                visible = showControls,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    // Full-Screen Video Top Bar (Minimize to PiP | Title | Speed | Share | External | Close)
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color.Black.copy(alpha = 0.82f), Color.Transparent)
+                                )
+                            )
+                            .statusBarsPadding()
+                            .padding(horizontal = 6.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(onClick = { isPipMode = true }) {
+                            Icon(
+                                imageVector = AppVectorIcons.ChevronDown,
+                                contentDescription = "Thu nhỏ PiP",
+                                tint = Color.White,
+                                modifier = Modifier.size(26.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = item.displayName,
+                                color = Color.White,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = (indexLabel?.let { "Video $it • " } ?: "") + "Bấm quay lại để thu nhỏ PiP",
+                                color = Color.White.copy(alpha = 0.7f),
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1
+                            )
+                        }
+                        Surface(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { showSpeedDialog = true },
+                            color = if (playbackSpeed != 1.0f) BrandCyan.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.14f)
+                        ) {
+                            Text(
+                                text = formatSpeedLabel(playbackSpeed),
+                                color = if (playbackSpeed != 1.0f) BrandCyan else Color.White,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                        IconButton(onClick = onShare) {
+                            Icon(Icons.Default.Share, contentDescription = "Chia sẻ", tint = Color.White)
+                        }
+                        IconButton(onClick = onOpenExternal) {
+                            Icon(AppVectorIcons.OpenExternal, contentDescription = "Mở app ngoài", tint = Color.White)
+                        }
+                        IconButton(onClick = onClose) {
+                            Icon(Icons.Default.Close, contentDescription = "Đóng hẳn", tint = Color.White)
+                        }
+                    }
+
+                    // Bottom Video Controls
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color.Transparent, Color.Black.copy(alpha = 0.88f))
+                                )
+                            )
+                            .navigationBarsPadding()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        val safeDuration = durationMs.coerceAtLeast(1)
+                        Slider(
+                            value = positionMs.coerceIn(0, safeDuration).toFloat(),
+                            onValueChange = {
+                                isSeeking = true
+                                positionMs = it.toInt()
+                            },
+                            onValueChangeFinished = {
+                                runCatching { mediaPlayer?.seekTo(positionMs) }
+                                isSeeking = false
+                            },
+                            valueRange = 0f..safeDuration.toFloat(),
+                            colors = SliderDefaults.colors(
+                                thumbColor = BrandCyan,
+                                activeTrackColor = BrandCyan,
+                                inactiveTrackColor = Color.White.copy(alpha = 0.3f)
+                            )
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(formatTimeMs(positionMs), color = Color.White, fontSize = 12.sp)
+                            Text(formatTimeMs(durationMs), color = Color.White.copy(alpha = 0.75f), fontSize = 12.sp)
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(onClick = onPrev, enabled = hasPrev) {
+                                Icon(
+                                    AppVectorIcons.SkipPrevious,
+                                    contentDescription = "Video trước",
+                                    tint = if (hasPrev) Color.White else Color.White.copy(alpha = 0.3f),
+                                    modifier = Modifier.size(28.dp)
+                                )
+                            }
+
+                            TextButton(onClick = {
+                                val target = (positionMs - 10_000).coerceAtLeast(0)
+                                positionMs = target
+                                runCatching { mediaPlayer?.seekTo(target) }
+                            }) {
+                                Text("-10s", color = Color.White, fontWeight = FontWeight.Bold)
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .clip(CircleShape)
+                                    .background(Brush.linearGradient(listOf(BrandCyan, BrandBlue)))
+                                    .clickable(onClick = togglePlayPause),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (isPlaying) AppVectorIcons.Pause else Icons.Default.PlayArrow,
+                                    contentDescription = if (isPlaying) "Tạm dừng" else "Phát",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(30.dp)
+                                )
+                            }
+
+                            TextButton(onClick = {
+                                val target = (positionMs + 10_000).coerceAtMost(durationMs)
+                                positionMs = target
+                                runCatching { mediaPlayer?.seekTo(target) }
+                            }) {
+                                Text("+10s", color = Color.White, fontWeight = FontWeight.Bold)
+                            }
+
+                            IconButton(onClick = onNext, enabled = hasNext) {
+                                Icon(
+                                    AppVectorIcons.SkipNext,
+                                    contentDescription = "Video tiếp",
+                                    tint = if (hasNext) Color.White else Color.White.copy(alpha = 0.3f),
+                                    modifier = Modifier.size(28.dp)
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -190,264 +716,6 @@ private fun PlayerTopBar(
         }
         IconButton(onClick = onOpenExternal) {
             Icon(AppVectorIcons.OpenExternal, contentDescription = "Mở app ngoài", tint = Color.White)
-        }
-    }
-}
-
-@Composable
-private fun VideoPlayerBody(
-    item: DownloadedMediaItem,
-    indexLabel: String?,
-    hasPrev: Boolean,
-    hasNext: Boolean,
-    onPrev: () -> Unit,
-    onNext: () -> Unit,
-    onShare: () -> Unit,
-    onOpenExternal: () -> Unit,
-    onClose: () -> Unit
-) {
-    val context = LocalContext.current
-    var videoViewRef by remember { mutableStateOf<VideoView?>(null) }
-    var isPrepared by remember { mutableStateOf(false) }
-    var isPlaying by remember { mutableStateOf(false) }
-    var durationMs by remember { mutableIntStateOf(0) }
-    var positionMs by remember { mutableIntStateOf(0) }
-    var isSeeking by remember { mutableStateOf(false) }
-    var showControls by remember { mutableStateOf(true) }
-    var errorText by remember { mutableStateOf<String?>(null) }
-
-    // Request AudioFocus for Video so opening another app pauses Video cleanly too
-    DisposableEffect(Unit) {
-        val am = context.getSystemService(AudioManager::class.java)
-        val focusReq = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
-                    .build()
-            )
-            .setOnAudioFocusChangeListener { change ->
-                if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
-                    runCatching { videoViewRef?.pause() }
-                    isPlaying = false
-                }
-            }
-            .build()
-        runCatching { am?.requestAudioFocus(focusReq) }
-
-        onDispose {
-            runCatching { videoViewRef?.stopPlayback() }
-            runCatching { am?.abandonAudioFocusRequest(focusReq) }
-            videoViewRef = null
-        }
-    }
-
-    LaunchedEffect(isPlaying, isPrepared, isSeeking) {
-        while (isPrepared && isPlaying && !isSeeking) {
-            runCatching {
-                val vv = videoViewRef
-                if (vv != null) {
-                    positionMs = vv.currentPosition.coerceAtLeast(0)
-                }
-            }
-            delay(250)
-        }
-    }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null
-            ) { showControls = !showControls }
-    ) {
-        AndroidView(
-            modifier = Modifier.fillMaxSize(),
-            factory = { ctx ->
-                FrameLayout(ctx).apply {
-                    layoutParams = ViewGroup.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT
-                    )
-                    val vv = VideoView(ctx).apply {
-                        layoutParams = FrameLayout.LayoutParams(
-                            FrameLayout.LayoutParams.MATCH_PARENT,
-                            FrameLayout.LayoutParams.MATCH_PARENT,
-                            Gravity.CENTER
-                        )
-                        setVideoURI(item.uri)
-                        setOnPreparedListener { mp ->
-                            isPrepared = true
-                            durationMs = mp.duration.coerceAtLeast(0)
-                            start()
-                            isPlaying = true
-                        }
-                        setOnCompletionListener {
-                            isPlaying = false
-                            positionMs = durationMs
-                            showControls = true
-                        }
-                        setOnErrorListener { _, _, _ ->
-                            errorText = "Không thể phát định dạng video này trong app. Bạn có thể bấm góc trên để mở bằng ứng dụng ngoài."
-                            isPrepared = true
-                            isPlaying = false
-                            showControls = true
-                            true
-                        }
-                    }
-                    videoViewRef = vv
-                    addView(vv)
-                }
-            }
-        )
-
-        if (!isPrepared) {
-            CircularProgressIndicator(
-                modifier = Modifier.align(Alignment.Center),
-                color = BrandCyan
-            )
-        }
-
-        errorText?.let { err ->
-            Column(
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(err, color = Color.White, textAlign = TextAlign.Center)
-                TextButton(onClick = onOpenExternal) {
-                    Text("Mở bằng trình phát ngoài", color = BrandCyan, fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-
-        AnimatedVisibility(
-            visible = showControls,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier.fillMaxSize()
-        ) {
-            Box(modifier = Modifier.fillMaxSize()) {
-                PlayerTopBar(
-                    title = item.displayName,
-                    subtitle = indexLabel?.let { "Video $it" } ?: "Trình phát Video",
-                    onClose = onClose,
-                    onShare = onShare,
-                    onOpenExternal = onOpenExternal,
-                    modifier = Modifier.align(Alignment.TopCenter)
-                )
-
-                // Bottom Controls
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f))
-                            )
-                        )
-                        .navigationBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    val safeDuration = durationMs.coerceAtLeast(1)
-                    Slider(
-                        value = positionMs.coerceIn(0, safeDuration).toFloat(),
-                        onValueChange = {
-                            isSeeking = true
-                            positionMs = it.toInt()
-                        },
-                        onValueChangeFinished = {
-                            runCatching { videoViewRef?.seekTo(positionMs) }
-                            isSeeking = false
-                        },
-                        valueRange = 0f..safeDuration.toFloat(),
-                        colors = SliderDefaults.colors(
-                            thumbColor = BrandCyan,
-                            activeTrackColor = BrandCyan,
-                            inactiveTrackColor = Color.White.copy(alpha = 0.3f)
-                        )
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(formatTimeMs(positionMs), color = Color.White, fontSize = 12.sp)
-                        Text(formatTimeMs(durationMs), color = Color.White.copy(alpha = 0.75f), fontSize = 12.sp)
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        IconButton(onClick = onPrev, enabled = hasPrev) {
-                            Icon(
-                                AppVectorIcons.SkipPrevious,
-                                contentDescription = "Video trước",
-                                tint = if (hasPrev) Color.White else Color.White.copy(alpha = 0.3f),
-                                modifier = Modifier.size(28.dp)
-                            )
-                        }
-
-                        TextButton(onClick = {
-                            val target = (positionMs - 10_000).coerceAtLeast(0)
-                            positionMs = target
-                            runCatching { videoViewRef?.seekTo(target) }
-                        }) {
-                            Text("-10s", color = Color.White, fontWeight = FontWeight.Bold)
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .size(56.dp)
-                                .clip(CircleShape)
-                                .background(Brush.linearGradient(listOf(BrandCyan, BrandBlue)))
-                                .clickable {
-                                    val vv = videoViewRef ?: return@clickable
-                                    if (isPlaying) {
-                                        runCatching { vv.pause() }
-                                        isPlaying = false
-                                    } else {
-                                        runCatching { vv.start() }
-                                        isPlaying = true
-                                    }
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = if (isPlaying) AppVectorIcons.Pause else Icons.Default.PlayArrow,
-                                contentDescription = if (isPlaying) "Tạm dừng" else "Phát",
-                                tint = Color.White,
-                                modifier = Modifier.size(30.dp)
-                            )
-                        }
-
-                        TextButton(onClick = {
-                            val target = (positionMs + 10_000).coerceAtMost(durationMs)
-                            positionMs = target
-                            runCatching { videoViewRef?.seekTo(target) }
-                        }) {
-                            Text("+10s", color = Color.White, fontWeight = FontWeight.Bold)
-                        }
-
-                        IconButton(onClick = onNext, enabled = hasNext) {
-                            Icon(
-                                AppVectorIcons.SkipNext,
-                                contentDescription = "Video tiếp",
-                                tint = if (hasNext) Color.White else Color.White.copy(alpha = 0.3f),
-                                modifier = Modifier.size(28.dp)
-                            )
-                        }
-                    }
-                }
-            }
         }
     }
 }

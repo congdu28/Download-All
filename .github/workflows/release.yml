@@ -76,8 +76,9 @@ jobs:
             - **`DownloadAll-${{ steps.release_tag.outputs.tag }}-arm64-v8a.apk`** *(Khuyên dùng)*: Nhẹ, tối ưu cho hầu hết điện thoại Android hiện đại (64-bit).
             - **`DownloadAll-${{ steps.release_tag.outputs.tag }}-armeabi-v7a.apk`**: Dành cho điện thoại Android đời cũ (32-bit).
 
-            ### Bản vá ổn định YouTube ở ${{ steps.release_tag.outputs.tag }} (kèm toàn bộ nâng cấp Trình phát nhạc v1.8.0)
-            - **Sửa triệt để lỗi YouTube `HTTP Error 403: Forbidden`:** Bỏ ghi đè `User-Agent` xung đột với client YouTube, bổ sung cơ chế **tự động xoay vòng 4 kênh client YouTube** (`tv_simply,android_vr` → mặc định `yt-dlp` → `ios,mweb` → `web_embedded,tv`) kèm tự xóa cache (`--rm-cache-dir`), chia nhỏ gói tải `--http-chunk-size 10M` và `--retries 3`.
-            - Bao gồm trọn bộ **Trình phát nhạc thực thụ** từ `v1.8.0`: Audio Focus chống đè âm thanh, MediaSession màn hình khóa & tai nghe Bluetooth, Mini Player nổi, Shuffle, Repeat 3 chế độ, chỉnh tốc độ, Hẹn giờ tắt nhạc và Danh sách phát.
-            - Giữ nguyên dung lượng siêu nhẹ **~19 MB**.
+            ### Bản nâng cấp lớn ${{ steps.release_tag.outputs.tag }}
+            - **Sửa triệt để lỗi tải nhầm Nhạc thành Video:** Tách riêng 100% luồng âm thanh thuần `.m4a` khỏi mọi file `.mp4` bằng `AndroidMediaMuxer` và luôn lưu đúng vào `Music/DownloadAll` (kể cả luồng Opus `.webm` của YouTube).
+            - **Màn hình phát nhạc mới cực đẹp với nền mờ Thumbnail:** Tự động lấy & lưu cache ảnh thumbnail bài hát (cả các bài YouTube đã tải trước đó) làm nền mờ phía sau + ảnh bìa bo góc sắc nét phía trước.
+            - **Thanh kéo chỉnh tốc độ tùy chỉnh (`0.25x – 3.00x`):** Áp dụng mượt mà cho **cả Trình phát Nhạc và Trình phát Video** (kèm các mức nhanh `0.5x`, `1.0x`, `1.25x`, `1.5x`, `2.0x`).
+            - **Cửa sổ PiP Video nổi kéo thả tự do:** Khi đang xem video, bấm nút thu nhỏ hoặc nút Quay lại (Back) sẽ thu thành cửa sổ PiP bo góc nổi ngay trong app — vừa xem video vừa lướt tải link khác, kéo đi mọi góc, bấm phóng to lại hoặc bấm `×` tắt tùy ý.
           files: release-apks/*.apk

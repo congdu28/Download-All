@@ -8,8 +8,9 @@ import java.io.File
 import java.nio.ByteBuffer
 
 /**
- * Zero-overhead native Android MediaMuxer that losslessly merges a separate MP4 video stream
- * and M4A audio stream into a single playable MP4 — eliminating the 27MB FFmpeg dependency!
+ * Zero-overhead native Android MediaMuxer utilities:
+ * 1. Losslessly merges separate MP4 video + M4A audio streams into a playable MP4.
+ * 2. Extracts a pure M4A audio track from any muxed MP4 video (guaranteeing Audio downloads are ALWAYS pure audio!).
  */
 object AndroidMediaMuxer {
 
@@ -51,6 +52,47 @@ object AndroidMediaMuxer {
         } finally {
             runCatching { videoExtractor.release() }
             runCatching { audioExtractor.release() }
+            if (muxer != null) {
+                if (muxerStarted) {
+                    runCatching { muxer.stop() }
+                }
+                runCatching { muxer.release() }
+            }
+        }
+    }
+
+    /**
+     * Strips video track and extracts ONLY the audio track into a pure `.m4a` container.
+     * Used when user selects the Music/Audio tab for sites that only serve muxed MP4 files
+     * (Facebook, Instagram, Threads, X, or fallback YouTube streams).
+     */
+    fun extractAudioTrackToM4a(inputFile: File, outputM4aFile: File): Boolean {
+        val extractor = MediaExtractor()
+        var muxer: MediaMuxer? = null
+        var muxerStarted = false
+
+        return try {
+            extractor.setDataSource(inputFile.absolutePath)
+            val audioTrackIdx = findTrackIndex(extractor, "audio/")
+            if (audioTrackIdx < 0) return false
+            extractor.selectTrack(audioTrackIdx)
+            val audioFormat = extractor.getTrackFormat(audioTrackIdx)
+
+            muxer = MediaMuxer(outputM4aFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            val outAudioTrack = muxer.addTrack(audioFormat)
+            muxer.start()
+            muxerStarted = true
+
+            val buffer = ByteBuffer.allocateDirect(512 * 1024)
+            val bufferInfo = MediaCodec.BufferInfo()
+            copySamples(extractor, muxer, outAudioTrack, buffer, bufferInfo)
+
+            outputM4aFile.exists() && outputM4aFile.length() > 1024
+        } catch (t: Throwable) {
+            runCatching { outputM4aFile.delete() }
+            false
+        } finally {
+            runCatching { extractor.release() }
             if (muxer != null) {
                 if (muxerStarted) {
                     runCatching { muxer.stop() }

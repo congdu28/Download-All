@@ -38,6 +38,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 
 enum class RepeatMode {
     OFF,
@@ -309,7 +312,7 @@ class MusicPlaybackService : Service() {
             }
 
             ACTION_SET_SPEED -> {
-                val speed = intent.getFloatExtra(EXTRA_SPEED, 1.0f).coerceIn(0.5f, 2.0f)
+                val speed = intent.getFloatExtra(EXTRA_SPEED, 1.0f).coerceIn(0.25f, 3.0f)
                 MusicPlayerController.updateState { it.copy(playbackSpeed = speed) }
                 applyPlaybackSpeed(speed)
                 updateMediaSessionState()
@@ -719,24 +722,73 @@ class MusicPlaybackService : Service() {
 
     private fun extractAudioMetadata(item: DownloadedMediaItem): ExtractedAudioMeta {
         val retriever = MediaMetadataRetriever()
-        return try {
+        var title: String? = null
+        var artist: String? = null
+        var artBitmap: Bitmap? = null
+
+        try {
             retriever.setDataSource(applicationContext, item.uri)
-            val title = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)?.takeIf { it.isNotBlank() }
-            val artist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)?.takeIf { it.isNotBlank() }
+            title = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)?.takeIf { it.isNotBlank() }
+            artist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)?.takeIf { it.isNotBlank() }
             val artBytes = retriever.embeddedPicture
-            val artBitmap = artBytes?.let { bytes ->
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-                var sample = 1
-                while (bounds.outWidth / sample > 512) sample *= 2
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+            if (artBytes != null) {
+                artBitmap = decodeSampledBitmap(artBytes, 640)
             }
-            ExtractedAudioMeta(title, artist, artBitmap)
         } catch (_: Throwable) {
-            ExtractedAudioMeta(null, null, null)
+            // Fall through to cached / YouTube thumbnail fallback
         } finally {
             runCatching { retriever.release() }
         }
+
+        // Fallback: resolve & cache YouTube thumbnail from `[VIDEO_ID]` in filename so Music Player has rich artwork!
+        if (artBitmap == null) {
+            artBitmap = resolveOrFetchThumbnailFromName(item.displayName)
+        }
+
+        return ExtractedAudioMeta(title, artist, artBitmap)
+    }
+
+    private fun resolveOrFetchThumbnailFromName(displayName: String): Bitmap? = runCatching {
+        val idMatch = Regex("""\[([a-zA-Z0-9_-]{11})]""").find(displayName) ?: return null
+        val videoId = idMatch.groupValues[1]
+        val thumbDir = File(filesDir, "track_thumbs").apply { mkdirs() }
+        val cacheFile = File(thumbDir, "$videoId.jpg")
+
+        if (cacheFile.exists() && cacheFile.length() > 1024) {
+            return decodeSampledBitmap(cacheFile.readBytes(), 640)
+        }
+
+        val urls = listOf(
+            "https://i.ytimg.com/vi/$videoId/sddefault.jpg",
+            "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
+        )
+        for (url in urls) {
+            val bytes = runCatching {
+                val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                    instanceFollowRedirects = true
+                    connectTimeout = 6_000
+                    readTimeout = 8_000
+                }
+                val ok = conn.responseCode in 200..299
+                val data = if (ok) conn.inputStream.use { it.readBytes() } else null
+                conn.disconnect()
+                data
+            }.getOrNull()
+
+            if (bytes != null && bytes.size > 2048) {
+                runCatching { cacheFile.writeBytes(bytes) }
+                return decodeSampledBitmap(bytes, 640)
+            }
+        }
+        null
+    }.getOrNull()
+
+    private fun decodeSampledBitmap(bytes: ByteArray, maxWidth: Int): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        var sample = 1
+        while (bounds.outWidth / sample > maxWidth) sample *= 2
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
     }
 
     private fun releaseMediaPlayer() {

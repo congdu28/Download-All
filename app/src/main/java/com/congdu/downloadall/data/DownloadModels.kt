@@ -52,8 +52,14 @@ enum class VideoQuality(
 }
 
 enum class AudioFormat(val label: String, val formatSpec: String) {
-    M4A("M4A (Chất lượng gốc)", "bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]/bestaudio/best"),
-    ORIGINAL("Âm thanh gốc (Cao nhất)", "bestaudio/best")
+    M4A(
+        label = "M4A (Chất lượng gốc)",
+        formatSpec = "bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]/bestaudio[vcodec=none]/bestaudio/best"
+    ),
+    ORIGINAL(
+        label = "Âm thanh gốc (Cao nhất)",
+        formatSpec = "bestaudio[ext=m4a]/bestaudio[vcodec=none]/bestaudio/best"
+    )
 }
 
 data class DownloadRequestConfig(
