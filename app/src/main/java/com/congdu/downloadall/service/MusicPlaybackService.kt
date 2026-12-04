@@ -25,6 +25,7 @@ import androidx.core.app.ServiceCompat
 import com.congdu.downloadall.DownloadAllApp
 import com.congdu.downloadall.MainActivity
 import com.congdu.downloadall.data.DownloadedMediaItem
+import com.congdu.downloadall.data.LibraryThumbnailCache
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -333,7 +334,7 @@ class MusicPlaybackService : Service() {
         val item = state.playlist.getOrNull(index) ?: return
 
         releaseMediaPlayer()
-        val fallbackTitle = item.displayName.substringBeforeLast('.')
+        val fallbackTitle = LibraryThumbnailCache.cleanTrackTitle(item.displayName)
 
         MusicPlayerController.updateState {
             it.copy(

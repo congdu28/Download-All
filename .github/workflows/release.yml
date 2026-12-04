@@ -76,9 +76,11 @@ jobs:
             - **`DownloadAll-${{ steps.release_tag.outputs.tag }}-arm64-v8a.apk`** *(Khuyên dùng)*: Nhẹ, tối ưu cho hầu hết điện thoại Android hiện đại (64-bit).
             - **`DownloadAll-${{ steps.release_tag.outputs.tag }}-armeabi-v7a.apk`**: Dành cho điện thoại Android đời cũ (32-bit).
 
-            ### Bản nâng cấp lớn ${{ steps.release_tag.outputs.tag }}
-            - **Sửa triệt để lỗi tải nhầm Nhạc thành Video:** Tách riêng 100% luồng âm thanh thuần `.m4a` khỏi mọi file `.mp4` bằng `AndroidMediaMuxer` và luôn lưu đúng vào `Music/DownloadAll` (kể cả luồng Opus `.webm` của YouTube).
-            - **Màn hình phát nhạc mới cực đẹp với nền mờ Thumbnail:** Tự động lấy & lưu cache ảnh thumbnail bài hát (cả các bài YouTube đã tải trước đó) làm nền mờ phía sau + ảnh bìa bo góc sắc nét phía trước.
-            - **Thanh kéo chỉnh tốc độ tùy chỉnh (`0.25x – 3.00x`):** Áp dụng mượt mà cho **cả Trình phát Nhạc và Trình phát Video** (kèm các mức nhanh `0.5x`, `1.0x`, `1.25x`, `1.5x`, `2.0x`).
-            - **Cửa sổ PiP Video nổi kéo thả tự do:** Khi đang xem video, bấm nút thu nhỏ hoặc nút Quay lại (Back) sẽ thu thành cửa sổ PiP bo góc nổi ngay trong app — vừa xem video vừa lướt tải link khác, kéo đi mọi góc, bấm phóng to lại hoặc bấm `×` tắt tùy ý.
+            ### Đại tu giao diện UI/UX chuẩn hiện đại ở bản ${{ steps.release_tag.outputs.tag }}
+            - **Tab Cài đặt dạng Accordion xổ xuống gọn gàng:** Nhóm rõ ràng thành `LƯU TRỮ & TÀI KHOẢN` và `HỆ THỐNG & CẬP NHẬT` — mỗi mục hiển thị gọn 1 dòng (icon màu + tiêu đề + trạng thái hiện tại + mũi tên xoay), bấm vào mới xổ mượt ra bảng tùy chỉnh; mục Cookie dùng luôn 6 logo gốc chuẩn vector.
+            - **Tab Đã tải hoàn toàn mới:**
+              - Hiển thị **ảnh thumbnail thật** của từng Video, Ảnh và bài Nhạc (có cache RAM siêu mượt).
+              - Bỏ mã `[ID]` thừa trong tên tệp, giữ gọn 1 dòng thông tin (nhãn định dạng `MP4`/`M4A`/`MP3`/`JPG` + dung lượng + ngày giờ không bị rớt dòng).
+              - Gộp Chia sẻ / Mở app ngoài / Xóa vào nút **menu `⋮`** giúp tên bài hát/video thoáng rộng; thanh lọc dạng viên thuốc hiện đại + ô tìm kiếm nhanh.
+            - **Bảng màu Dark Slate tinh tế đồng bộ cả 3 tab** (loại bỏ nền thẻ xám thô), giữ nguyên dung lượng siêu nhẹ **~19 MB**.
           files: release-apks/*.apk

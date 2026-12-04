@@ -575,7 +575,7 @@ fun MainScreen(
                             }
                         )
 
-                        1 -> LibraryTab(
+                        1 -> RedesignedLibraryTab(
                             items = libraryItems,
                             storageSettings = storageSettings,
                             onRefresh = {
@@ -586,11 +586,12 @@ fun MainScreen(
                                 }
                             },
                             onOpenItem = { item -> openInAppPlayer(item, libraryItems) },
+                            onOpenExternal = { item -> openExternalApp(item) },
                             onShareItem = { item -> shareMediaItem(item) },
                             onRequestDeleteItem = { item -> itemPendingDelete = item }
                         )
 
-                        2 -> SettingsTab(
+                        2 -> RedesignedSettingsTab(
                             engineState = engineState,
                             storageSettings = storageSettings,
                             onSelectAutoStorage = {
@@ -800,7 +801,10 @@ private fun DownloadTab(
     ) {
         // 1. Evenly-spaced 6 Official Brand Icons Dock
         Surface(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp)),
             shape = RoundedCornerShape(18.dp),
             color = MaterialTheme.colorScheme.surface
         ) {
@@ -901,7 +905,10 @@ private fun DownloadTab(
 
         // 4. Clean 3-Tab Segmented Bar (Video | Nhạc | Ảnh) + Dedicated Tab Content Card
         Surface(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp)),
             shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.surface
         ) {
@@ -1183,7 +1190,10 @@ private fun DownloadTab(
 
         // 6. Clean Advanced Options & Storage Footer
         Surface(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp)),
             shape = RoundedCornerShape(18.dp),
             color = MaterialTheme.colorScheme.surface
         ) {
@@ -1802,445 +1812,3 @@ private fun DownloadStatusCard(
     }
 }
 
-@Composable
-private fun LibraryTab(
-    items: List<DownloadedMediaItem>,
-    storageSettings: StorageSettings,
-    onRefresh: () -> Unit,
-    onOpenItem: (DownloadedMediaItem) -> Unit,
-    onShareItem: (DownloadedMediaItem) -> Unit,
-    onRequestDeleteItem: (DownloadedMediaItem) -> Unit
-) {
-    val context = LocalContext.current
-    val dateFormat = remember { SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()) }
-    var selectedFilter by remember { mutableStateOf<SavedMediaKind?>(null) }
-
-    val filteredItems = remember(items, selectedFilter) {
-        if (selectedFilter == null) items else items.filter { it.kind == selectedFilter }
-    }
-
-    Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Thư viện (${filteredItems.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                val folderSubtitle = if (storageSettings.mode == StorageMode.CUSTOM && !storageSettings.customDisplayPath.isNullOrBlank()) {
-                    storageSettings.customDisplayPath
-                } else {
-                    "Movies / Music / Pictures → DownloadAll"
-                }
-                Text(
-                    folderSubtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            IconButton(onClick = onRefresh) {
-                Icon(Icons.Default.Refresh, contentDescription = "Làm mới")
-            }
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            FilterChip(
-                selected = selectedFilter == null,
-                onClick = { selectedFilter = null },
-                label = { Text("Tất cả (${items.size})") }
-            )
-            FilterChip(
-                selected = selectedFilter == SavedMediaKind.VIDEO,
-                onClick = { selectedFilter = SavedMediaKind.VIDEO },
-                label = { Text("Video") }
-            )
-            FilterChip(
-                selected = selectedFilter == SavedMediaKind.AUDIO,
-                onClick = { selectedFilter = SavedMediaKind.AUDIO },
-                label = { Text("Nhạc") }
-            )
-            FilterChip(
-                selected = selectedFilter == SavedMediaKind.IMAGE,
-                onClick = { selectedFilter = SavedMediaKind.IMAGE },
-                label = { Text("Ảnh") }
-            )
-        }
-
-        if (filteredItems.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(
-                        imageVector = AppVectorIcons.Folder,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                        modifier = Modifier.size(48.dp)
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        "Chưa có tệp nào trong mục này",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(16.dp)
-            ) {
-                items(filteredItems, key = { it.uri.toString() }) { item ->
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onOpenItem(item) },
-                        shape = RoundedCornerShape(16.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            val (iconVec, badgeColors) = when (item.kind) {
-                                SavedMediaKind.VIDEO -> AppVectorIcons.Video to listOf(BrandCyan, BrandBlue)
-                                SavedMediaKind.AUDIO -> AppVectorIcons.Music to listOf(BrandViolet, BrandPink)
-                                SavedMediaKind.IMAGE -> AppVectorIcons.Image to listOf(BrandEmerald, BrandAmber)
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(Brush.linearGradient(badgeColors)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = iconVec,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-                            Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = item.displayName,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Spacer(Modifier.height(2.dp))
-                                val sizeStr = Formatter.formatShortFileSize(context, item.sizeBytes)
-                                val dateStr = dateFormat.format(Date(item.dateAddedSeconds * 1000L))
-                                Text(
-                                    text = "$sizeStr • $dateStr",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            IconButton(onClick = { onOpenItem(item) }) {
-                                Icon(Icons.Default.PlayArrow, contentDescription = "Mở", tint = MaterialTheme.colorScheme.primary)
-                            }
-                            IconButton(onClick = { onShareItem(item) }) {
-                                Icon(Icons.Default.Share, contentDescription = "Chia sẻ")
-                            }
-                            IconButton(onClick = { onRequestDeleteItem(item) }) {
-                                Icon(Icons.Default.Delete, contentDescription = "Xóa", tint = MaterialTheme.colorScheme.error)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun SettingsTab(
-    engineState: EngineState,
-    storageSettings: StorageSettings,
-    onSelectAutoStorage: () -> Unit,
-    onPickCustomFolder: () -> Unit,
-    savedDomains: List<String>,
-    availableRelease: AppReleaseInfo?,
-    isCheckingAppUpdate: Boolean,
-    appUpdateMessage: String?,
-    isDownloadingApk: Boolean,
-    apkDownloadProgress: Float,
-    onCheckAppUpdate: () -> Unit,
-    onDownloadAppUpdate: (AppReleaseInfo) -> Unit,
-    onOpenCookieLogin: (CookiePlatform) -> Unit,
-    onClearCookies: () -> Unit
-) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var isUpdatingYtDlp by remember { mutableStateOf(false) }
-    var ytDlpMessage by remember { mutableStateOf<String?>(null) }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        // 1. Download Folder Storage Card
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp)
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(AppVectorIcons.Folder, contentDescription = null, tint = BrandEmerald)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Nơi lưu tệp tải về", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = storageSettings.mode == StorageMode.AUTO,
-                        onClick = onSelectAutoStorage,
-                        label = { Text("Tự động (Mặc định)") }
-                    )
-                    FilterChip(
-                        selected = storageSettings.mode == StorageMode.CUSTOM,
-                        onClick = onPickCustomFolder,
-                        label = { Text("Thư mục tùy chọn") }
-                    )
-                }
-
-                val currentPathText = if (storageSettings.mode == StorageMode.CUSTOM && !storageSettings.customDisplayPath.isNullOrBlank()) {
-                    "Đang lưu tại: ${storageSettings.customDisplayPath}"
-                } else {
-                    "Tự động phân loại:\n• Video → Movies/DownloadAll\n• Nhạc → Music/DownloadAll\n• Ảnh → Pictures/DownloadAll"
-                }
-                Text(
-                    text = currentPathText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                OutlinedButton(onClick = onPickCustomFolder) {
-                    Text(
-                        if (storageSettings.mode == StorageMode.CUSTOM) "Đổi thư mục lưu..." else "Chọn thư mục tùy chọn..."
-                    )
-                }
-            }
-        }
-
-        // 2. In-app GitHub Release Updater Card
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp)
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(AppVectorIcons.Update, contentDescription = null, tint = BrandCyan)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Cập nhật ứng dụng", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                }
-                Text(
-                    "Phiên bản hiện tại: v${BuildConfig.VERSION_NAME}\nTự động kiểm tra và tải APK mới nhất từ GitHub Releases.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedButton(
-                        enabled = !isCheckingAppUpdate && !isDownloadingApk,
-                        onClick = onCheckAppUpdate
-                    ) {
-                        Text(if (isCheckingAppUpdate) "Đang kiểm tra..." else "Kiểm tra bản mới")
-                    }
-
-                    availableRelease?.let { rel ->
-                        Button(
-                            enabled = !isDownloadingApk,
-                            onClick = { onDownloadAppUpdate(rel) }
-                        ) {
-                            Text(if (isDownloadingApk) "Đang tải..." else "Tải ${rel.tagName}")
-                        }
-                    }
-                }
-
-                if (isCheckingAppUpdate) {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                }
-                if (isDownloadingApk) {
-                    LinearProgressIndicator(
-                        progress = { apkDownloadProgress },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(6.dp)
-                            .clip(CircleShape)
-                    )
-                }
-                appUpdateMessage?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                }
-            }
-        }
-
-        // 3. yt-dlp Core Update Card
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp)
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(AppVectorIcons.Download, contentDescription = null, tint = BrandViolet)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Cập nhật lõi yt-dlp", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                }
-                val currentVer = (engineState as? EngineState.Ready)?.ytDlpVersion ?: "Chưa sẵn sàng"
-                Text(
-                    "Lõi hiện tại: $currentVer\nCập nhật ngay khi YouTube/TikTok đổi thuật toán mà không cần cài lại app.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(
-                        enabled = !isUpdatingYtDlp,
-                        onClick = {
-                            isUpdatingYtDlp = true
-                            ytDlpMessage = "Đang cập nhật bản Ổn định..."
-                            scope.launch {
-                                val result = withContext(Dispatchers.IO) {
-                                    runCatching {
-                                        val status = YoutubeDL.getInstance().updateYoutubeDL(
-                                            context.applicationContext,
-                                            YoutubeDL.UpdateChannel._STABLE
-                                        )
-                                        val ver = YoutubeDL.getInstance().version(context.applicationContext) ?: "unknown"
-                                        DownloadAllApp.updateVersion(ver)
-                                        "Hoàn tất: ${status?.name ?: "OK"} (v$ver)"
-                                    }.getOrElse { err ->
-                                        val msg = err.message.orEmpty()
-                                        if (msg.contains("403") || msg.contains("failed to update", ignoreCase = true)) {
-                                            "GitHub đang giới hạn tốc độ tạm thời trên mạng này. Hãy thử lại sau ít phút hoặc chuyển sang 4G/5G."
-                                        } else {
-                                            "Lỗi cập nhật: $msg"
-                                        }
-                                    }
-                                }
-                                ytDlpMessage = result
-                                isUpdatingYtDlp = false
-                            }
-                        }
-                    ) {
-                        Text("Bản Ổn định")
-                    }
-
-                    OutlinedButton(
-                        enabled = !isUpdatingYtDlp,
-                        onClick = {
-                            isUpdatingYtDlp = true
-                            ytDlpMessage = "Đang cập nhật bản Nightly..."
-                            scope.launch {
-                                val result = withContext(Dispatchers.IO) {
-                                    runCatching {
-                                        val status = YoutubeDL.getInstance().updateYoutubeDL(
-                                            context.applicationContext,
-                                            YoutubeDL.UpdateChannel._NIGHTLY
-                                        )
-                                        val ver = YoutubeDL.getInstance().version(context.applicationContext) ?: "unknown"
-                                        DownloadAllApp.updateVersion(ver)
-                                        "Hoàn tất: ${status?.name ?: "OK"} (v$ver)"
-                                    }.getOrElse { err ->
-                                        val msg = err.message.orEmpty()
-                                        if (msg.contains("403") || msg.contains("failed to update", ignoreCase = true)) {
-                                            "GitHub đang giới hạn tốc độ tạm thời trên mạng này. Hãy thử lại sau ít phút hoặc chuyển sang 4G/5G."
-                                        } else {
-                                            "Lỗi cập nhật: $msg"
-                                        }
-                                    }
-                                }
-                                ytDlpMessage = result
-                                isUpdatingYtDlp = false
-                            }
-                        }
-                    ) {
-                        Text("Bản Nightly")
-                    }
-                }
-
-                if (isUpdatingYtDlp) {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                }
-                ytDlpMessage?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                }
-            }
-        }
-
-        // 4. Cookie Manager Card
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp)
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(AppVectorIcons.Key, contentDescription = null, tint = BrandPink)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Quản lý Cookie (FB / IG / Threads / X)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                }
-                Text(
-                    "Đăng nhập 1 lần để tải video riêng tư, Story, Reel. Cookie chỉ lưu cục bộ trên điện thoại của bạn.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    CookieStorage.platforms.forEach { platform ->
-                        OutlinedButton(onClick = { onOpenCookieLogin(platform) }) {
-                            Text(platform.name)
-                        }
-                    }
-                }
-
-                if (savedDomains.isNotEmpty()) {
-                    Text(
-                        "Đã lưu cookie: ${savedDomains.joinToString(", ")}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = BrandEmerald
-                    )
-                    OutlinedButton(
-                        onClick = onClearCookies,
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                    ) {
-                        Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Xóa toàn bộ Cookie")
-                    }
-                }
-            }
-        }
-    }
-}

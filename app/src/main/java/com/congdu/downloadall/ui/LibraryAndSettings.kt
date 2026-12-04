@@ -1,0 +1,1065 @@
+package com.congdu.downloadall.ui
+
+import android.graphics.Bitmap
+import android.text.format.Formatter
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.congdu.downloadall.BuildConfig
+import com.congdu.downloadall.DownloadAllApp
+import com.congdu.downloadall.EngineState
+import com.congdu.downloadall.data.AppReleaseInfo
+import com.congdu.downloadall.data.CookiePlatform
+import com.congdu.downloadall.data.CookieStorage
+import com.congdu.downloadall.data.DownloadedMediaItem
+import com.congdu.downloadall.data.LibraryThumbnailCache
+import com.congdu.downloadall.data.SavedMediaKind
+import com.congdu.downloadall.data.StorageMode
+import com.congdu.downloadall.data.StorageSettings
+import com.congdu.downloadall.ui.theme.BrandAmber
+import com.congdu.downloadall.ui.theme.BrandBlue
+import com.congdu.downloadall.ui.theme.BrandCyan
+import com.congdu.downloadall.ui.theme.BrandEmerald
+import com.congdu.downloadall.ui.theme.BrandPink
+import com.congdu.downloadall.ui.theme.BrandViolet
+import com.yausername.youtubedl_android.YoutubeDL
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+@Composable
+fun RedesignedLibraryTab(
+    items: List<DownloadedMediaItem>,
+    storageSettings: StorageSettings,
+    onRefresh: () -> Unit,
+    onOpenItem: (DownloadedMediaItem) -> Unit,
+    onOpenExternal: (DownloadedMediaItem) -> Unit,
+    onShareItem: (DownloadedMediaItem) -> Unit,
+    onRequestDeleteItem: (DownloadedMediaItem) -> Unit
+) {
+    val context = LocalContext.current
+    val dateFormat = remember { SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()) }
+    var selectedFilter by remember { mutableStateOf<SavedMediaKind?>(null) }
+    var searchQuery by remember { mutableStateOf("") }
+
+    val videoCount = remember(items) { items.count { it.kind == SavedMediaKind.VIDEO } }
+    val audioCount = remember(items) { items.count { it.kind == SavedMediaKind.AUDIO } }
+    val imageCount = remember(items) { items.count { it.kind == SavedMediaKind.IMAGE } }
+
+    val filteredItems = remember(items, selectedFilter, searchQuery) {
+        items.filter { item ->
+            val matchKind = selectedFilter == null || item.kind == selectedFilter
+            val matchQuery = searchQuery.isBlank() ||
+                item.displayName.contains(searchQuery.trim(), ignoreCase = true)
+            matchKind && matchQuery
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        // 1. Clean Header Bar
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "Thư viện",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                    ) {
+                        Text(
+                            text = "${filteredItems.size}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+                val folderSubtitle = if (storageSettings.mode == StorageMode.CUSTOM && !storageSettings.customDisplayPath.isNullOrBlank()) {
+                    storageSettings.customDisplayPath
+                } else {
+                    "Movies • Music • Pictures → DownloadAll"
+                }
+                Text(
+                    text = folderSubtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Surface(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                    .clickable(onClick = onRefresh),
+                color = MaterialTheme.colorScheme.surface
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Default.Refresh,
+                        contentDescription = "Làm mới",
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+
+        // 2. Compact Search Bar (shown when library has items)
+        if (items.size >= 4) {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 2.dp),
+                placeholder = { Text("Tìm kiếm tệp đã tải...", style = MaterialTheme.typography.bodySmall) },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                leadingIcon = {
+                    Icon(
+                        Icons.Default.Search,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                },
+                trailingIcon = if (searchQuery.isNotEmpty()) {
+                    {
+                        IconButton(onClick = { searchQuery = "" }) {
+                            Icon(Icons.Default.Clear, contentDescription = "Xóa", modifier = Modifier.size(16.dp))
+                        }
+                    }
+                } else null,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
+                )
+            )
+            Spacer(Modifier.height(8.dp))
+        }
+
+        // 3. Modern Pill Filter Tabs
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            LibraryPillTab(
+                label = "Tất cả (${items.size})",
+                selected = selectedFilter == null,
+                gradient = listOf(BrandCyan, BrandBlue),
+                onClick = { selectedFilter = null }
+            )
+            LibraryPillTab(
+                label = "Video ($videoCount)",
+                selected = selectedFilter == SavedMediaKind.VIDEO,
+                gradient = listOf(BrandCyan, BrandBlue),
+                onClick = { selectedFilter = SavedMediaKind.VIDEO }
+            )
+            LibraryPillTab(
+                label = "Nhạc ($audioCount)",
+                selected = selectedFilter == SavedMediaKind.AUDIO,
+                gradient = listOf(BrandViolet, BrandPink),
+                onClick = { selectedFilter = SavedMediaKind.AUDIO }
+            )
+            LibraryPillTab(
+                label = "Ảnh ($imageCount)",
+                selected = selectedFilter == SavedMediaKind.IMAGE,
+                gradient = listOf(BrandEmerald, BrandCyan),
+                onClick = { selectedFilter = SavedMediaKind.IMAGE }
+            )
+        }
+
+        if (filteredItems.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(64.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surface)
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = AppVectorIcons.Folder,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                            modifier = Modifier.size(30.dp)
+                        )
+                    }
+                    Text(
+                        text = if (searchQuery.isNotBlank()) "Không tìm thấy tệp phù hợp" else "Chưa có tệp nào trong mục này",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+            ) {
+                items(filteredItems, key = { it.uri.toString() }) { item ->
+                    LibraryMediaCard(
+                        item = item,
+                        sizeLabel = Formatter.formatShortFileSize(context, item.sizeBytes),
+                        dateLabel = dateFormat.format(Date(item.dateAddedSeconds * 1000L)),
+                        onOpen = { onOpenItem(item) },
+                        onOpenExternal = { onOpenExternal(item) },
+                        onShare = { onShareItem(item) },
+                        onDelete = { onRequestDeleteItem(item) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibraryPillTab(
+    label: String,
+    selected: Boolean,
+    gradient: List<Color>,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(
+                if (selected) Brush.horizontalGradient(gradient)
+                else Brush.horizontalGradient(listOf(MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.surface))
+            )
+            .border(
+                width = 1.dp,
+                color = if (selected) Color.Transparent else MaterialTheme.colorScheme.outlineVariant,
+                shape = CircleShape
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+        )
+    }
+}
+
+@Composable
+private fun LibraryMediaCard(
+    item: DownloadedMediaItem,
+    sizeLabel: String,
+    dateLabel: String,
+    onOpen: () -> Unit,
+    onOpenExternal: () -> Unit,
+    onShare: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val context = LocalContext.current
+    var showMenu by remember { mutableStateOf(false) }
+
+    val thumb by produceState<Bitmap?>(initialValue = null, key1 = item.uri) {
+        value = LibraryThumbnailCache.loadThumbnail(context, item)
+    }
+
+    val cleanTitle = remember(item.displayName) {
+        LibraryThumbnailCache.cleanTrackTitle(item.displayName)
+    }
+    val extTag = remember(item.displayName) {
+        item.displayName.substringAfterLast('.', "").uppercase().take(4).ifBlank {
+            when (item.kind) {
+                SavedMediaKind.VIDEO -> "MP4"
+                SavedMediaKind.AUDIO -> "M4A"
+                SavedMediaKind.IMAGE -> "JPG"
+            }
+        }
+    }
+    val (iconVec, accentColor, badgeColors) = when (item.kind) {
+        SavedMediaKind.VIDEO -> Triple(AppVectorIcons.Video, BrandCyan, listOf(BrandCyan, BrandBlue))
+        SavedMediaKind.AUDIO -> Triple(AppVectorIcons.Music, BrandPink, listOf(BrandViolet, BrandPink))
+        SavedMediaKind.IMAGE -> Triple(AppVectorIcons.Image, BrandEmerald, listOf(BrandEmerald, BrandAmber))
+    }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
+            .clickable(onClick = onOpen),
+        color = MaterialTheme.colorScheme.surface
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 10.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Real Thumbnail (with clean fallback badge)
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Brush.linearGradient(badgeColors)),
+                contentAlignment = Alignment.Center
+            ) {
+                val bmp = thumb
+                if (bmp != null) {
+                    Image(
+                        bitmap = bmp.asImageBitmap(),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    if (item.kind == SavedMediaKind.VIDEO) {
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.6f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Default.PlayArrow,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                } else {
+                    Icon(
+                        imageVector = iconVec,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+            }
+
+            Spacer(Modifier.width(12.dp))
+
+            // Generous Title + Single-Line Metadata
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Text(
+                    text = cleanTitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(5.dp),
+                        color = accentColor.copy(alpha = 0.16f)
+                    ) {
+                        Text(
+                            text = extTag,
+                            color = accentColor,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                        )
+                    }
+                    Text(
+                        text = "$sizeLabel • $dateLabel",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            // Clean single overflow menu (keeps card airy & spacious!)
+            Box {
+                IconButton(onClick = { showMenu = true }) {
+                    Icon(
+                        imageVector = Icons.Default.MoreVert,
+                        contentDescription = "Tùy chọn",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                DropdownMenu(
+                    expanded = showMenu,
+                    onDismissRequest = { showMenu = false }
+                ) {
+                    DropdownMenuItem(
+                        text = { Text(if (item.kind == SavedMediaKind.IMAGE) "Xem ảnh" else "Phát trong app") },
+                        leadingIcon = { Icon(Icons.Default.PlayArrow, contentDescription = null) },
+                        onClick = {
+                            showMenu = false
+                            onOpen()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Chia sẻ tệp") },
+                        leadingIcon = { Icon(Icons.Default.Share, contentDescription = null) },
+                        onClick = {
+                            showMenu = false
+                            onShare()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Mở bằng ứng dụng ngoài") },
+                        leadingIcon = { Icon(AppVectorIcons.OpenExternal, contentDescription = null) },
+                        onClick = {
+                            showMenu = false
+                            onOpenExternal()
+                        }
+                    )
+                    HorizontalDivider()
+                    DropdownMenuItem(
+                        text = { Text("Xóa tệp", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold) },
+                        leadingIcon = {
+                            Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                        },
+                        onClick = {
+                            showMenu = false
+                            onDelete()
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun RedesignedSettingsTab(
+    engineState: EngineState,
+    storageSettings: StorageSettings,
+    onSelectAutoStorage: () -> Unit,
+    onPickCustomFolder: () -> Unit,
+    savedDomains: List<String>,
+    availableRelease: AppReleaseInfo?,
+    isCheckingAppUpdate: Boolean,
+    appUpdateMessage: String?,
+    isDownloadingApk: Boolean,
+    apkDownloadProgress: Float,
+    onCheckAppUpdate: () -> Unit,
+    onDownloadAppUpdate: (AppReleaseInfo) -> Unit,
+    onOpenCookieLogin: (CookiePlatform) -> Unit,
+    onClearCookies: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    // Accordion expanded states — cleanly collapsed by default (auto-expand App Update if a new release is available!)
+    var expandedSection by remember(availableRelease != null) {
+        mutableStateOf(if (availableRelease != null) "app_update" else null)
+    }
+
+    var isUpdatingYtDlp by remember { mutableStateOf(false) }
+    var ytDlpMessage by remember { mutableStateOf<String?>(null) }
+
+    val toggleSection: (String) -> Unit = { key ->
+        expandedSection = if (expandedSection == key) null else key
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        // GROUP 1: LƯU TRỮ & TÀI KHOẢN
+        SettingsGroupContainer(sectionTitle = "LƯU TRỮ & TÀI KHOẢN") {
+            val storageSummary = if (storageSettings.mode == StorageMode.CUSTOM && !storageSettings.customDisplayPath.isNullOrBlank()) {
+                storageSettings.customDisplayPath
+            } else {
+                "Tự động (Movies / Music / Pictures)"
+            }
+
+            ExpandableSettingRow(
+                icon = AppVectorIcons.Folder,
+                iconTint = BrandEmerald,
+                title = "Nơi lưu tệp tải về",
+                subtitle = storageSummary,
+                expanded = expandedSection == "storage",
+                onToggle = { toggleSection("storage") }
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        SettingsChoicePill(
+                            label = "Tự động (Mặc định)",
+                            selected = storageSettings.mode == StorageMode.AUTO,
+                            accent = BrandEmerald,
+                            onClick = onSelectAutoStorage,
+                            modifier = Modifier.weight(1f)
+                        )
+                        SettingsChoicePill(
+                            label = "Thư mục tùy chọn",
+                            selected = storageSettings.mode == StorageMode.CUSTOM,
+                            accent = BrandEmerald,
+                            onClick = onPickCustomFolder,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Text(
+                        text = if (storageSettings.mode == StorageMode.CUSTOM && !storageSettings.customDisplayPath.isNullOrBlank()) {
+                            "Tất cả tệp sẽ lưu tại: ${storageSettings.customDisplayPath}"
+                        } else {
+                            "Video → Movies/DownloadAll • Nhạc → Music/DownloadAll • Ảnh → Pictures/DownloadAll"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedButton(
+                        onClick = onPickCustomFolder,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(if (storageSettings.mode == StorageMode.CUSTOM) "Đổi thư mục lưu..." else "Chọn thư mục lưu...")
+                    }
+                }
+            }
+
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 14.dp),
+                color = MaterialTheme.colorScheme.outlineVariant
+            )
+
+            val cookieSummary = if (savedDomains.isEmpty()) {
+                "Chưa lưu • Đăng nhập để tải bài riêng tư"
+            } else {
+                "Đã lưu: ${savedDomains.joinToString(", ")}"
+            }
+
+            ExpandableSettingRow(
+                icon = AppVectorIcons.Key,
+                iconTint = BrandPink,
+                title = "Quản lý Cookie đăng nhập",
+                subtitle = cookieSummary,
+                badgeText = if (savedDomains.isNotEmpty()) "${savedDomains.size}" else null,
+                badgeColor = BrandEmerald,
+                expanded = expandedSection == "cookies",
+                onToggle = { toggleSection("cookies") }
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Chọn nền tảng để đăng nhập 1 lần (Cookie chỉ lưu cục bộ trên điện thoại của bạn):",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    // Crisp 2-column grid with official vector brand logos!
+                    val rows = CookieStorage.platforms.chunked(2)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        rows.forEach { pair ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                pair.forEach { platform ->
+                                    val brand = matchDetectedPlatform(platform.name)
+                                    Surface(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+                                            .clickable { onOpenCookieLogin(platform) },
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            if (brand != null) {
+                                                OfficialPlatformIcon(platform = brand, size = 22.dp)
+                                                Spacer(Modifier.width(8.dp))
+                                            }
+                                            Text(
+                                                text = platform.name,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                                if (pair.size == 1) Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+
+                    if (savedDomains.isNotEmpty()) {
+                        OutlinedButton(
+                            onClick = onClearCookies,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Xóa toàn bộ Cookie đã lưu")
+                        }
+                    }
+                }
+            }
+        }
+
+        // GROUP 2: HỆ THỐNG & CẬP NHẬT
+        SettingsGroupContainer(sectionTitle = "HỆ THỐNG & CẬP NHẬT") {
+            val appUpdateSub = availableRelease?.let { "Có bản mới ${it.tagName} • Bấm để cài đặt" }
+                ?: "Phiên bản hiện tại: v${BuildConfig.VERSION_NAME}"
+
+            ExpandableSettingRow(
+                icon = AppVectorIcons.Update,
+                iconTint = BrandCyan,
+                title = "Cập nhật ứng dụng",
+                subtitle = appUpdateSub,
+                badgeText = availableRelease?.tagName,
+                badgeColor = BrandCyan,
+                expanded = expandedSection == "app_update",
+                onToggle = { toggleSection("app_update") }
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Tự động kiểm tra và tải trực tiếp APK mới nhất từ GitHub Releases.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            enabled = !isCheckingAppUpdate && !isDownloadingApk,
+                            onClick = onCheckAppUpdate,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(if (isCheckingAppUpdate) "Đang kiểm tra..." else "Kiểm tra bản mới")
+                        }
+                        availableRelease?.let { rel ->
+                            Button(
+                                enabled = !isDownloadingApk,
+                                onClick = { onDownloadAppUpdate(rel) },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(if (isDownloadingApk) "Đang tải..." else "Tải ${rel.tagName}")
+                            }
+                        }
+                    }
+                    if (isCheckingAppUpdate) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth().clip(CircleShape))
+                    }
+                    if (isDownloadingApk) {
+                        LinearProgressIndicator(
+                            progress = { apkDownloadProgress },
+                            modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape)
+                        )
+                    }
+                    appUpdateMessage?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 14.dp),
+                color = MaterialTheme.colorScheme.outlineVariant
+            )
+
+            val currentYtVer = (engineState as? EngineState.Ready)?.ytDlpVersion ?: "Chưa sẵn sàng"
+            ExpandableSettingRow(
+                icon = AppVectorIcons.Download,
+                iconTint = BrandViolet,
+                title = "Cập nhật lõi tải (yt-dlp)",
+                subtitle = "Phiên bản lõi: $currentYtVer",
+                expanded = expandedSection == "ytdlp_update",
+                onToggle = { toggleSection("ytdlp_update") }
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Cập nhật nhanh bộ trích xuất khi YouTube / TikTok / Facebook thay đổi thuật toán mà không cần cài lại app.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            enabled = !isUpdatingYtDlp,
+                            onClick = {
+                                isUpdatingYtDlp = true
+                                ytDlpMessage = "Đang cập nhật bản Ổn định..."
+                                scope.launch {
+                                    val result = withContext(Dispatchers.IO) {
+                                        runCatching {
+                                            val status = YoutubeDL.getInstance().updateYoutubeDL(
+                                                context.applicationContext,
+                                                YoutubeDL.UpdateChannel._STABLE
+                                            )
+                                            val ver = YoutubeDL.getInstance().version(context.applicationContext) ?: "unknown"
+                                            DownloadAllApp.updateVersion(ver)
+                                            "Hoàn tất: ${status?.name ?: "OK"} (v$ver)"
+                                        }.getOrElse { err ->
+                                            val msg = err.message.orEmpty()
+                                            if (msg.contains("403") || msg.contains("failed to update", ignoreCase = true)) {
+                                                "GitHub đang giới hạn tốc độ tạm thời trên mạng này. Hãy thử lại sau ít phút hoặc chuyển sang 4G/5G."
+                                            } else {
+                                                "Lỗi cập nhật: $msg"
+                                            }
+                                        }
+                                    }
+                                    ytDlpMessage = result
+                                    isUpdatingYtDlp = false
+                                }
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Bản Ổn định")
+                        }
+
+                        OutlinedButton(
+                            enabled = !isUpdatingYtDlp,
+                            onClick = {
+                                isUpdatingYtDlp = true
+                                ytDlpMessage = "Đang cập nhật bản Nightly..."
+                                scope.launch {
+                                    val result = withContext(Dispatchers.IO) {
+                                        runCatching {
+                                            val status = YoutubeDL.getInstance().updateYoutubeDL(
+                                                context.applicationContext,
+                                                YoutubeDL.UpdateChannel._NIGHTLY
+                                            )
+                                            val ver = YoutubeDL.getInstance().version(context.applicationContext) ?: "unknown"
+                                            DownloadAllApp.updateVersion(ver)
+                                            "Hoàn tất: ${status?.name ?: "OK"} (v$ver)"
+                                        }.getOrElse { err ->
+                                            val msg = err.message.orEmpty()
+                                            if (msg.contains("403") || msg.contains("failed to update", ignoreCase = true)) {
+                                                "GitHub đang giới hạn tốc độ tạm thời trên mạng này. Hãy thử lại sau ít phút hoặc chuyển sang 4G/5G."
+                                            } else {
+                                                "Lỗi cập nhật: $msg"
+                                            }
+                                        }
+                                    }
+                                    ytDlpMessage = result
+                                    isUpdatingYtDlp = false
+                                }
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Bản Nightly")
+                        }
+                    }
+                    if (isUpdatingYtDlp) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth().clip(CircleShape))
+                    }
+                    ytDlpMessage?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+        }
+
+        // Clean minimalist app info footer
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp)),
+            color = MaterialTheme.colorScheme.surface
+        ) {
+            Row(
+                modifier = Modifier.padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AppLogoBadge(modifier = Modifier.size(36.dp))
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Download All v${BuildConfig.VERSION_NAME}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Xử lý 100% trên thiết bị • Không quảng cáo",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsGroupContainer(
+    sectionTitle: String,
+    content: @Composable () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = sectionTitle,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.8.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 6.dp)
+        )
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp)),
+            color = MaterialTheme.colorScheme.surface
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                content()
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExpandableSettingRow(
+    icon: ImageVector,
+    iconTint: Color,
+    title: String,
+    subtitle: String,
+    badgeText: String? = null,
+    badgeColor: Color = BrandCyan,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    expandedContent: @Composable () -> Unit
+) {
+    val chevronRotation by animateFloatAsState(if (expanded) 180f else 0f, label = "chevron")
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onToggle)
+                .padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(iconTint.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (!badgeText.isNullOrBlank()) {
+                Surface(
+                    shape = CircleShape,
+                    color = badgeColor.copy(alpha = 0.18f),
+                    modifier = Modifier.padding(end = 6.dp)
+                ) {
+                    Text(
+                        text = badgeText,
+                        color = badgeColor,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                    )
+                }
+            }
+            Icon(
+                imageVector = AppVectorIcons.ChevronDown,
+                contentDescription = if (expanded) "Thu gọn" else "Mở rộng",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .size(20.dp)
+                    .rotate(chevronRotation)
+            )
+        }
+
+        AnimatedVisibility(
+            visible = expanded,
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically()
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
+            ) {
+                expandedContent()
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsChoicePill(
+    label: String,
+    selected: Boolean,
+    accent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier
+            .height(38.dp)
+            .clip(RoundedCornerShape(11.dp))
+            .border(
+                width = if (selected) 1.5.dp else 1.dp,
+                color = if (selected) accent else MaterialTheme.colorScheme.outlineVariant,
+                shape = RoundedCornerShape(11.dp)
+            )
+            .clickable(onClick = onClick),
+        color = if (selected) accent.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surface
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+private fun matchDetectedPlatform(name: String): DetectedPlatform? {
+    val lower = name.lowercase()
+    return when {
+        lower.contains("youtube") -> DetectedPlatform.YOUTUBE
+        lower.contains("tiktok") -> DetectedPlatform.TIKTOK
+        lower.contains("facebook") -> DetectedPlatform.FACEBOOK
+        lower.contains("instagram") -> DetectedPlatform.INSTAGRAM
+        lower.contains("threads") -> DetectedPlatform.THREADS
+        lower.contains("x") || lower.contains("twitter") -> DetectedPlatform.X
+        else -> null
+    }
+}
