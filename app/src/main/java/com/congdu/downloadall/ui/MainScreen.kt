@@ -1,18 +1,22 @@
 package com.congdu.downloadall.ui
 
 import android.content.Intent
+import android.graphics.Bitmap
 import android.text.format.Formatter
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -63,6 +67,7 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -75,6 +80,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -84,12 +90,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.congdu.downloadall.BuildConfig
 import com.congdu.downloadall.DownloadAllApp
@@ -151,9 +160,10 @@ fun MainScreen(
     var fastMode by remember { mutableStateOf(true) }
     var useCookies by remember { mutableStateOf(true) }
 
-    // Link preview state
+    // Link preview & multi-photo picker state
     var linkPreview by remember { mutableStateOf<LinkPreviewInfo?>(null) }
     var isLoadingPreview by remember { mutableStateOf(false) }
+    var selectedImageUrls by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     val engineState by DownloadAllApp.engineState.collectAsStateWithLifecycle()
     val downloadState by DownloadStateHolder.state.collectAsStateWithLifecycle()
@@ -208,20 +218,22 @@ fun MainScreen(
         }
     }
 
-    // Debounced auto-preview fetcher (source + title + thumbnail)
+    // Debounced auto-preview fetcher (source + title + thumbnail + multi-photo gallery URLs)
     LaunchedEffect(urlInput) {
         val cleaned = MainActivity.extractFirstUrl(urlInput)
         if (!cleaned.startsWith("http://") && !cleaned.startsWith("https://")) {
             linkPreview = null
+            selectedImageUrls = emptySet()
             isLoadingPreview = false
             return@LaunchedEffect
         }
         if (linkPreview?.url == cleaned) return@LaunchedEffect
 
         isLoadingPreview = true
-        delay(350)
+        delay(300)
         val fetched = LinkPreviewFetcher.fetchPreview(context, cleaned)
         linkPreview = fetched
+        selectedImageUrls = fetched?.galleryImageUrls?.toSet().orEmpty()
         isLoadingPreview = false
     }
 
@@ -313,35 +325,41 @@ fun MainScreen(
                 TopAppBar(
                     title = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            AppLogoBadge(modifier = Modifier.size(38.dp))
-                            Spacer(Modifier.width(12.dp))
+                            AppLogoBadge(modifier = Modifier.size(36.dp))
+                            Spacer(Modifier.width(10.dp))
                             Column {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("Download All", fontWeight = FontWeight.ExtraBold)
+                                    Text("Download All", fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
                                     Spacer(Modifier.width(6.dp))
-                                    Text(
-                                        text = "v${BuildConfig.VERSION_NAME}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                                    ) {
+                                        Text(
+                                            text = "v${BuildConfig.VERSION_NAME}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     val (dotColor, statusText) = when (val st = engineState) {
                                         is EngineState.Initializing -> Color(0xFFF59E0B) to "Đang khởi tạo..."
-                                        is EngineState.Ready -> BrandEmerald to "yt-dlp ${st.ytDlpVersion}"
+                                        is EngineState.Ready -> BrandEmerald to "Sẵn sàng • yt-dlp ${st.ytDlpVersion.take(10)}"
                                         is EngineState.Error -> MaterialTheme.colorScheme.error to "Lỗi khởi tạo"
                                     }
                                     Box(
                                         modifier = Modifier
-                                            .size(7.dp)
+                                            .size(6.dp)
                                             .clip(CircleShape)
                                             .background(dotColor)
                                     )
-                                    Spacer(Modifier.width(6.dp))
+                                    Spacer(Modifier.width(5.dp))
                                     Text(
                                         text = statusText,
-                                        style = MaterialTheme.typography.bodySmall,
+                                        style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
@@ -399,11 +417,29 @@ fun MainScreen(
                             urlInput = urlInput,
                             onUrlChange = {
                                 urlInput = it
-                                if (it.isBlank()) wasFromExternalShare = false
+                                if (it.isBlank()) {
+                                    wasFromExternalShare = false
+                                    linkPreview = null
+                                    selectedImageUrls = emptySet()
+                                }
                             },
                             wasFromExternalShare = wasFromExternalShare,
                             linkPreview = linkPreview,
                             isLoadingPreview = isLoadingPreview,
+                            selectedImageUrls = selectedImageUrls,
+                            onToggleImageUrl = { imgUrl ->
+                                selectedImageUrls = if (imgUrl in selectedImageUrls) {
+                                    selectedImageUrls - imgUrl
+                                } else {
+                                    selectedImageUrls + imgUrl
+                                }
+                            },
+                            onSelectAllImages = {
+                                selectedImageUrls = linkPreview?.galleryImageUrls?.toSet().orEmpty()
+                            },
+                            onClearSelectedImages = {
+                                selectedImageUrls = emptySet()
+                            },
                             mediaType = mediaType,
                             onMediaTypeChange = { mediaType = it },
                             videoQuality = videoQuality,
@@ -425,23 +461,43 @@ fun MainScreen(
                                 if (cleaned.isBlank() || (!cleaned.startsWith("http://") && !cleaned.startsWith("https://"))) {
                                     Toast.makeText(context, "Vui lòng dán liên kết hợp lệ (http/https)", Toast.LENGTH_SHORT).show()
                                 } else {
-                                    urlInput = cleaned
-                                    DownloadService.start(
-                                        context,
-                                        DownloadRequestConfig(
-                                            url = cleaned,
-                                            mediaType = mediaType,
-                                            videoQuality = videoQuality,
-                                            audioFormat = audioFormat,
-                                            downloadPlaylist = downloadPlaylist,
-                                            useAria2c = fastMode,
-                                            useCookies = useCookies
+                                    val orderedSelectedImages = if (mediaType == MediaType.IMAGE) {
+                                        val allGallery = linkPreview?.galleryImageUrls.orEmpty()
+                                        if (allGallery.isNotEmpty()) {
+                                            allGallery.filter { it in selectedImageUrls }
+                                        } else {
+                                            emptyList()
+                                        }
+                                    } else {
+                                        emptyList()
+                                    }
+
+                                    if (mediaType == MediaType.IMAGE &&
+                                        !linkPreview?.galleryImageUrls.isNullOrEmpty() &&
+                                        orderedSelectedImages.isEmpty()
+                                    ) {
+                                        Toast.makeText(context, "Hãy chọn ít nhất 1 ảnh muốn tải", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        urlInput = cleaned
+                                        DownloadService.start(
+                                            context,
+                                            DownloadRequestConfig(
+                                                url = cleaned,
+                                                mediaType = mediaType,
+                                                videoQuality = videoQuality,
+                                                audioFormat = audioFormat,
+                                                downloadPlaylist = downloadPlaylist,
+                                                useAria2c = fastMode,
+                                                useCookies = useCookies,
+                                                selectedImageUrls = orderedSelectedImages
+                                            )
                                         )
-                                    )
+                                    }
                                 }
                             },
                             onCancelDownload = { DownloadService.cancel(context) },
                             onOpenLibrary = { selectedTab = 1 },
+                            onOpenSettings = { selectedTab = 2 },
                             onRetryEngineInit = {
                                 (context.applicationContext as? DownloadAllApp)?.initEngineAsync(context.applicationContext)
                             }
@@ -614,7 +670,6 @@ private fun UpdateBanner(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DownloadTab(
     urlInput: String,
@@ -622,6 +677,10 @@ private fun DownloadTab(
     wasFromExternalShare: Boolean,
     linkPreview: LinkPreviewInfo?,
     isLoadingPreview: Boolean,
+    selectedImageUrls: Set<String>,
+    onToggleImageUrl: (String) -> Unit,
+    onSelectAllImages: () -> Unit,
+    onClearSelectedImages: () -> Unit,
     mediaType: MediaType,
     onMediaTypeChange: (MediaType) -> Unit,
     videoQuality: VideoQuality,
@@ -641,6 +700,7 @@ private fun DownloadTab(
     onStartDownload: () -> Unit,
     onCancelDownload: () -> Unit,
     onOpenLibrary: () -> Unit,
+    onOpenSettings: () -> Unit,
     onRetryEngineInit: () -> Unit
 ) {
     val clipboard = LocalClipboardManager.current
@@ -651,6 +711,7 @@ private fun DownloadTab(
         val c = MainActivity.extractFirstUrl(urlInput)
         c.startsWith("http://") || c.startsWith("https://")
     }
+    val galleryUrls = linkPreview?.galleryImageUrls.orEmpty()
 
     Column(
         modifier = Modifier
@@ -659,215 +720,357 @@ private fun DownloadTab(
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Colorful supported platform icons strip
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        // 1. Evenly-spaced 6 Official Brand Icons Dock
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surface
         ) {
-            DetectedPlatform.entries.forEach { platform ->
-                PlatformBadgeItem(
-                    platform = platform,
-                    isHighlighted = detectedPlatform == platform
-                )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                DetectedPlatform.entries.forEach { platform ->
+                    PlatformDockItem(
+                        platform = platform,
+                        isHighlighted = detectedPlatform == platform,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
         }
 
-        // URL Input Card
-        Card(
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-        ) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                OutlinedTextField(
-                    value = urlInput,
-                    onValueChange = onUrlChange,
-                    modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text("Dán link YouTube, TikTok, FB, IG, X, Threads...") },
-                    maxLines = 3,
-                    shape = RoundedCornerShape(14.dp),
-                    trailingIcon = {
-                        if (urlInput.isNotEmpty()) {
-                            IconButton(onClick = { onUrlChange("") }) {
-                                Icon(Icons.Default.Clear, contentDescription = "Xóa")
-                            }
-                        } else {
-                            IconButton(onClick = {
+        // 2. Clean Link Input Bar
+        OutlinedTextField(
+            value = urlInput,
+            onValueChange = onUrlChange,
+            modifier = Modifier.fillMaxWidth(),
+            placeholder = {
+                Text(
+                    "Dán hoặc chia sẻ link vào đây...",
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
+            singleLine = true,
+            shape = RoundedCornerShape(16.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = MaterialTheme.colorScheme.surface,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                focusedBorderColor = MaterialTheme.colorScheme.primary,
+                unfocusedBorderColor = MaterialTheme.colorScheme.surfaceVariant
+            ),
+            trailingIcon = {
+                if (urlInput.isNotEmpty()) {
+                    IconButton(onClick = { onUrlChange("") }) {
+                        Icon(Icons.Default.Clear, contentDescription = "Xóa")
+                    }
+                } else {
+                    Surface(
+                        modifier = Modifier
+                            .padding(end = 8.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable {
                                 val clip = clipboard.getText()?.text.orEmpty()
                                 if (clip.isNotBlank()) {
                                     onUrlChange(MainActivity.extractFirstUrl(clip))
                                 }
-                            }) {
-                                Icon(AppVectorIcons.Paste, contentDescription = "Dán")
-                            }
+                            },
+                        color = MaterialTheme.colorScheme.primaryContainer
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = AppVectorIcons.Paste,
+                                contentDescription = "Dán",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = "Dán",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
                         }
-                    }
-                )
-
-                // Rich Link Preview Card (Source App Badge + Thumbnail + Title)
-                AnimatedVisibility(
-                    visible = hasValidUrl,
-                    enter = fadeIn() + expandVertically(),
-                    exit = fadeOut() + shrinkVertically()
-                ) {
-                    LinkPreviewCard(
-                        detectedPlatform = detectedPlatform,
-                        sourceLabel = linkPreview?.sourceName ?: LinkPreviewFetcher.detectSourceLabel(urlInput),
-                        wasFromExternalShare = wasFromExternalShare,
-                        preview = linkPreview,
-                        isLoading = isLoadingPreview
-                    )
-                }
-
-                // Segmented Mode Toggle (Video vs Music vs Image)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    ModeCardButton(
-                        label = "Video",
-                        icon = AppVectorIcons.Video,
-                        selected = mediaType == MediaType.VIDEO,
-                        gradient = listOf(BrandCyan, BrandBlue),
-                        onClick = { onMediaTypeChange(MediaType.VIDEO) },
-                        modifier = Modifier.weight(1f)
-                    )
-                    ModeCardButton(
-                        label = "Nhạc",
-                        icon = AppVectorIcons.Music,
-                        selected = mediaType == MediaType.AUDIO,
-                        gradient = listOf(BrandViolet, BrandPink),
-                        onClick = { onMediaTypeChange(MediaType.AUDIO) },
-                        modifier = Modifier.weight(1f)
-                    )
-                    ModeCardButton(
-                        label = "Ảnh",
-                        icon = AppVectorIcons.Image,
-                        selected = mediaType == MediaType.IMAGE,
-                        gradient = listOf(BrandEmerald, BrandCyan),
-                        onClick = { onMediaTypeChange(MediaType.IMAGE) },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                // Quality / Audio Format / Image tip selector
-                when (mediaType) {
-                    MediaType.VIDEO -> {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            VideoQuality.entries.forEach { quality ->
-                                FilterChip(
-                                    selected = videoQuality == quality,
-                                    onClick = { onVideoQualityChange(quality) },
-                                    label = { Text(quality.label, fontWeight = FontWeight.Medium) }
-                                )
-                            }
-                        }
-                    }
-
-                    MediaType.AUDIO -> {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            AudioFormat.entries.forEach { format ->
-                                FilterChip(
-                                    selected = audioFormat == format,
-                                    onClick = { onAudioFormatChange(format) },
-                                    label = { Text(format.label, fontWeight = FontWeight.Medium) }
-                                )
-                            }
-                        }
-                        Text(
-                            text = "Tải thẳng luồng âm thanh chất lượng gốc (M4A / MP3 TikTok) không nén lại, giúp app siêu nhẹ ~25 MB.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-
-                    MediaType.IMAGE -> {
-                        Text(
-                            text = "Hỗ trợ tải ảnh trực tiếp, bài nhiều ảnh trên X, TikTok Photo, Instagram, Threads, Facebook & ảnh bìa YouTube.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
                 }
             }
+        )
+
+        // 3. Polished Media Preview Card (shown cleanly when a link is entered)
+        AnimatedVisibility(
+            visible = hasValidUrl,
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically()
+        ) {
+            LinkPreviewCard(
+                detectedPlatform = detectedPlatform,
+                sourceLabel = linkPreview?.sourceName ?: LinkPreviewFetcher.detectSourceLabel(urlInput),
+                wasFromExternalShare = wasFromExternalShare,
+                preview = linkPreview,
+                isLoading = isLoadingPreview,
+                photoCount = galleryUrls.size,
+                onSwitchToImageTab = { onMediaTypeChange(MediaType.IMAGE) }
+            )
         }
 
-        // Primary Action Button
-        if (isRunning) {
-            Button(
-                onClick = onCancelDownload,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(54.dp),
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+        // 4. Clean 3-Tab Segmented Bar (Video | Nhạc | Ảnh) + Dedicated Tab Content Card
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surface
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Icon(Icons.Default.Close, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("Hủy tải xuống", fontWeight = FontWeight.Bold)
-            }
-        } else {
-            val canStart = (isEngineReady || mediaType == MediaType.IMAGE) && urlInput.isNotBlank()
-            val btnBrush = if (canStart) {
-                Brush.horizontalGradient(
-                    when (mediaType) {
-                        MediaType.VIDEO -> listOf(BrandCyan, BrandBlue, BrandViolet)
-                        MediaType.AUDIO -> listOf(BrandViolet, BrandPink)
-                        MediaType.IMAGE -> listOf(BrandEmerald, BrandCyan)
-                    }
-                )
-            } else {
-                Brush.horizontalGradient(
-                    listOf(
-                        MaterialTheme.colorScheme.surfaceVariant,
-                        MaterialTheme.colorScheme.surfaceVariant
-                    )
-                )
-            }
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(54.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(btnBrush)
-                    .clickable(enabled = canStart, onClick = onStartDownload),
-                contentAlignment = Alignment.Center
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (!isEngineReady && mediaType != MediaType.IMAGE && engineState is EngineState.Initializing) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                // 3-Tab Segmented Track
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        SegmentedSubTab(
+                            label = "Video",
+                            icon = AppVectorIcons.Video,
+                            selected = mediaType == MediaType.VIDEO,
+                            activeGradient = listOf(BrandCyan, BrandBlue),
+                            onClick = { onMediaTypeChange(MediaType.VIDEO) },
+                            modifier = Modifier.weight(1f)
                         )
-                        Spacer(Modifier.width(10.dp))
-                        Text(
-                            "Đang khởi tạo lõi tải...",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontWeight = FontWeight.SemiBold
+                        SegmentedSubTab(
+                            label = "Nhạc",
+                            icon = AppVectorIcons.Music,
+                            selected = mediaType == MediaType.AUDIO,
+                            activeGradient = listOf(BrandViolet, BrandPink),
+                            onClick = { onMediaTypeChange(MediaType.AUDIO) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        SegmentedSubTab(
+                            label = if (galleryUrls.size > 1) "Ảnh (${galleryUrls.size})" else "Ảnh",
+                            icon = AppVectorIcons.Image,
+                            selected = mediaType == MediaType.IMAGE,
+                            activeGradient = listOf(BrandEmerald, BrandCyan),
+                            onClick = { onMediaTypeChange(MediaType.IMAGE) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                // Dedicated Content Panel for Each Sub-Tab
+                AnimatedContent(
+                    targetState = mediaType,
+                    transitionSpec = { fadeIn() togetherWith fadeOut() },
+                    label = "tabPanel"
+                ) { activeTab ->
+                    when (activeTab) {
+                        MediaType.VIDEO -> {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text(
+                                    text = "Độ phân giải Video",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                // Crisp symmetric 3x2 grid of quality pills
+                                val rows = VideoQuality.entries.chunked(3)
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    rows.forEach { rowItems ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            rowItems.forEach { quality ->
+                                                QualityGridPill(
+                                                    label = quality.label,
+                                                    selected = videoQuality == quality,
+                                                    onClick = { onVideoQualityChange(quality) },
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        MediaType.AUDIO -> {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text(
+                                    text = "Định dạng Âm thanh",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                AudioFormat.entries.forEach { format ->
+                                    val selected = audioFormat == format
+                                    val desc = when (format) {
+                                        AudioFormat.M4A -> "Tương thích mọi máy • Riêng TikTok xuất thẳng MP3 gốc"
+                                        AudioFormat.ORIGINAL -> "Giữ nguyên luồng âm thanh bitrate cao nhất (Opus / M4A)"
+                                    }
+                                    Surface(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(13.dp))
+                                            .border(
+                                                width = if (selected) 1.5.dp else 1.dp,
+                                                color = if (selected) BrandViolet else MaterialTheme.colorScheme.surfaceVariant,
+                                                shape = RoundedCornerShape(13.dp)
+                                            )
+                                            .clickable { onAudioFormatChange(format) },
+                                        color = if (selected) BrandViolet.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = format.label,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                Text(
+                                                    text = desc,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            if (selected) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(22.dp)
+                                                        .clip(CircleShape)
+                                                        .background(BrandViolet),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(
+                                                        Icons.Default.Check,
+                                                        contentDescription = null,
+                                                        tint = Color.White,
+                                                        modifier = Modifier.size(14.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        MediaType.IMAGE -> {
+                            ImagePickerSubPanel(
+                                hasValidUrl = hasValidUrl,
+                                isLoading = isLoadingPreview,
+                                galleryUrls = galleryUrls,
+                                selectedImageUrls = selectedImageUrls,
+                                onToggleImageUrl = onToggleImageUrl,
+                                onSelectAll = onSelectAllImages,
+                                onClearAll = onClearSelectedImages
+                            )
+                        }
+                    }
+                }
+
+                // Primary CTA Button inside the card for tight visual hierarchy
+                if (isRunning) {
+                    Button(
+                        onClick = onCancelDownload,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                    ) {
+                        Icon(Icons.Default.Close, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Hủy tải xuống", fontWeight = FontWeight.Bold)
+                    }
+                } else {
+                    val selectedImgCount = galleryUrls.count { it in selectedImageUrls }
+                    val canStart = (isEngineReady || mediaType == MediaType.IMAGE) &&
+                        urlInput.isNotBlank() &&
+                        !(mediaType == MediaType.IMAGE && galleryUrls.isNotEmpty() && selectedImgCount == 0)
+
+                    val btnBrush = if (canStart) {
+                        Brush.horizontalGradient(
+                            when (mediaType) {
+                                MediaType.VIDEO -> listOf(BrandCyan, BrandBlue, BrandViolet)
+                                MediaType.AUDIO -> listOf(BrandViolet, BrandPink)
+                                MediaType.IMAGE -> listOf(BrandEmerald, BrandCyan)
+                            }
                         )
                     } else {
-                        Icon(
-                            imageVector = AppVectorIcons.Download,
-                            contentDescription = null,
-                            tint = if (canStart) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                        Brush.horizontalGradient(
+                            listOf(
+                                MaterialTheme.colorScheme.surfaceVariant,
+                                MaterialTheme.colorScheme.surfaceVariant
+                            )
                         )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = when (mediaType) {
-                                MediaType.VIDEO -> "Tải Video ngay"
-                                MediaType.AUDIO -> "Tải Nhạc ngay"
-                                MediaType.IMAGE -> "Tải Ảnh ngay"
-                            },
-                            color = if (canStart) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
+                    }
+
+                    val ctaText = when (mediaType) {
+                        MediaType.VIDEO -> "Tải Video (${videoQuality.label})"
+                        MediaType.AUDIO -> "Tải Nhạc ngay"
+                        MediaType.IMAGE -> when {
+                            galleryUrls.size > 1 && selectedImgCount > 0 -> "Tải $selectedImgCount/${galleryUrls.size} ảnh đã chọn"
+                            galleryUrls.size > 1 -> "Hãy chọn ít nhất 1 ảnh"
+                            else -> "Tải Ảnh ngay"
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(btnBrush)
+                            .clickable(enabled = canStart, onClick = onStartDownload),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (!isEngineReady && mediaType != MediaType.IMAGE && engineState is EngineState.Initializing) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    "Đang khởi tạo lõi tải...",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = AppVectorIcons.Download,
+                                    contentDescription = null,
+                                    tint = if (canStart) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = ctaText,
+                                    color = if (canStart) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -893,16 +1096,17 @@ private fun DownloadTab(
             }
         }
 
-        // Live Progress / Result Card
+        // 5. Live Progress / Result Card
         DownloadStatusCard(
             state = downloadState,
             onOpenLibrary = onOpenLibrary
         )
 
-        // Compact Options Card
-        Card(
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
+        // 6. Clean Advanced Options & Storage Footer
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surface
         ) {
             Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
                 OptionSwitchRow(
@@ -911,47 +1115,326 @@ private fun DownloadTab(
                     checked = fastMode,
                     onCheckedChange = onFastModeChange
                 )
-                HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
                 OptionSwitchRow(
                     title = "Dùng Cookie đã lưu",
                     subtitle = if (hasCookies) "Đã sẵn sàng cho FB / IG / Threads / X" else "Chưa lưu cookie (vào Cài đặt để đăng nhập)",
                     checked = useCookies,
                     onCheckedChange = onUseCookiesChange
                 )
-                HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
                 OptionSwitchRow(
                     title = "Tải cả Playlist / Album",
                     subtitle = "Tắt để chỉ tải 1 video duy nhất",
                     checked = downloadPlaylist,
                     onCheckedChange = onDownloadPlaylistChange
                 )
-                HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 6.dp),
+                        .clickable(onClick = onOpenSettings)
+                        .padding(vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
                         imageVector = AppVectorIcons.Folder,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = BrandEmerald,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(Modifier.width(8.dp))
                     val saveDesc = if (storageSettings.mode == StorageMode.CUSTOM && !storageSettings.customDisplayPath.isNullOrBlank()) {
-                        "Lưu tại: ${storageSettings.customDisplayPath}"
+                        "Nơi lưu: ${storageSettings.customDisplayPath}"
                     } else {
-                        "Lưu tự động: Movies / Music / Pictures → DownloadAll"
+                        "Lưu tự động: Movies / Music / Pictures"
                     }
                     Text(
                         text = saveDesc,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = "Đổi",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SegmentedSubTab(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    activeGradient: List<Color>,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .height(40.dp)
+            .clip(RoundedCornerShape(11.dp))
+            .background(
+                if (selected) Brush.horizontalGradient(activeGradient)
+                else Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
+            )
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(Modifier.width(5.dp))
+            Text(
+                text = label,
+                color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun QualityGridPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier
+            .height(38.dp)
+            .clip(RoundedCornerShape(11.dp))
+            .border(
+                width = if (selected) 1.5.dp else 1.dp,
+                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                shape = RoundedCornerShape(11.dp)
+            )
+            .clickable(onClick = onClick),
+        color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun ImagePickerSubPanel(
+    hasValidUrl: Boolean,
+    isLoading: Boolean,
+    galleryUrls: List<String>,
+    selectedImageUrls: Set<String>,
+    onToggleImageUrl: (String) -> Unit,
+    onSelectAll: () -> Unit,
+    onClearAll: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        when {
+            !hasValidUrl -> {
+                Text(
+                    text = "Dán link bài đăng có ảnh từ TikTok, X (Twitter), Instagram, Threads, Facebook, YouTube hoặc link ảnh trực tiếp để xem và chọn từng ảnh muốn tải.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            isLoading && galleryUrls.isEmpty() -> {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        "Đang quét danh sách ảnh từ bài viết...",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            galleryUrls.size > 1 -> {
+                val selectedCount = galleryUrls.count { it in selectedImageUrls }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Chọn ảnh muốn tải ($selectedCount/${galleryUrls.size})",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    TextButton(
+                        onClick = {
+                            if (selectedCount == galleryUrls.size) onClearAll() else onSelectAll()
+                        },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = if (selectedCount == galleryUrls.size) "Bỏ chọn hết" else "Chọn tất cả",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+
+                // 3-column selectable thumbnail grid
+                val rows = galleryUrls.withIndex().chunked(3)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    rows.forEach { rowEntries ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            rowEntries.forEach { indexed ->
+                                SelectablePhotoTile(
+                                    index = indexed.index + 1,
+                                    imageUrl = indexed.value,
+                                    selected = indexed.value in selectedImageUrls,
+                                    onClick = { onToggleImageUrl(indexed.value) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            repeat(3 - rowEntries.size) {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
+
+            galleryUrls.size == 1 -> {
+                Text(
+                    text = "Đã tìm thấy 1 ảnh từ liên kết này. Bấm nút bên dưới để lưu về Thư viện Ảnh.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            else -> {
+                Text(
+                    text = "Bấm \"Tải Ảnh ngay\" để quét sâu và tải ảnh từ liên kết này (lưu vào Pictures/DownloadAll).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SelectablePhotoTile(
+    index: Int,
+    imageUrl: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val bitmap by produceState<Bitmap?>(initialValue = null, key1 = imageUrl) {
+        value = LinkPreviewFetcher.loadThumbnail(context, imageUrl, maxWidth = 360)
+    }
+
+    Box(
+        modifier = modifier
+            .aspectRatio(1f)
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+            .border(
+                width = if (selected) 2.5.dp else 1.dp,
+                color = if (selected) BrandEmerald else MaterialTheme.colorScheme.surfaceVariant,
+                shape = RoundedCornerShape(12.dp)
+            )
+            .clickable(onClick = onClick)
+    ) {
+        val bmp = bitmap
+        if (bmp != null) {
+            Image(
+                bitmap = bmp.asImageBitmap(),
+                contentDescription = "Ảnh $index",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+            }
+        }
+
+        // Subtle dimming scrim when unselected so chosen photos stand out clearly
+        if (!selected) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.35f))
+            )
+        }
+
+        // Photo number badge (bottom-left)
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(5.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(Color.Black.copy(alpha = 0.65f))
+                .padding(horizontal = 6.dp, vertical = 2.dp)
+        ) {
+            Text(
+                text = "#$index",
+                color = Color.White,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        // Selection checkmark circle (top-right)
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(5.dp)
+                .size(22.dp)
+                .clip(CircleShape)
+                .background(if (selected) BrandEmerald else Color.Black.copy(alpha = 0.45f))
+                .border(1.5.dp, Color.White, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            if (selected) {
+                Icon(
+                    imageVector = Icons.Default.Check,
+                    contentDescription = "Đã chọn",
+                    tint = Color.White,
+                    modifier = Modifier.size(14.dp)
+                )
             }
         }
     }
@@ -963,52 +1446,72 @@ private fun LinkPreviewCard(
     sourceLabel: String,
     wasFromExternalShare: Boolean,
     preview: LinkPreviewInfo?,
-    isLoading: Boolean
+    isLoading: Boolean,
+    photoCount: Int,
+    onSwitchToImageTab: () -> Unit
 ) {
-    val badgeColors = detectedPlatform?.colors ?: listOf(BrandBlue, BrandViolet)
-    val badgeChar = detectedPlatform?.badgeText ?: "🌐"
-
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 2.dp
     ) {
-        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            // Prominent Source App Pill
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f), RoundedCornerShape(16.dp))
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            // Header row: Official miniature platform icon + Source name + Multi-photo badge
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(Brush.horizontalGradient(badgeColors))
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(text = badgeChar, color = Color.White, fontWeight = FontWeight.ExtraBold)
-                    Spacer(Modifier.width(6.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (detectedPlatform != null) {
+                        OfficialPlatformIcon(platform = detectedPlatform, size = 22.dp)
+                        Spacer(Modifier.width(8.dp))
+                    }
                     Text(
                         text = if (wasFromExternalShare) "Chia sẻ từ $sourceLabel" else "Nguồn: $sourceLabel",
-                        color = Color.White,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                 }
 
-                if (isLoading) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (photoCount > 1) {
+                        Surface(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(onClick = onSwitchToImageTab),
+                            color = BrandEmerald.copy(alpha = 0.18f)
+                        ) {
+                            Text(
+                                text = "$photoCount ảnh • Chọn",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = BrandEmerald,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                    if (isLoading) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    }
                 }
             }
 
-            // Thumbnail + Title Row
+            // Thumbnail + Title + Author
             val thumbBitmap = preview?.thumbnail
             if (thumbBitmap != null || !preview?.title.isNullOrBlank()) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     if (thumbBitmap != null) {
                         Image(
@@ -1016,14 +1519,15 @@ private fun LinkPreviewCard(
                             contentDescription = "Ảnh xem trước",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
-                                .width(104.dp)
+                                .width(108.dp)
                                 .aspectRatio(16f / 10f)
                                 .clip(RoundedCornerShape(10.dp))
+                                .border(0.75.dp, MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(10.dp))
                         )
                     }
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            text = preview?.title ?: "Đã sẵn sàng tải từ $sourceLabel",
+                            text = preview?.title ?: "Liên kết từ $sourceLabel",
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 2,
@@ -1046,49 +1550,6 @@ private fun LinkPreviewCard(
 }
 
 @Composable
-private fun ModeCardButton(
-    label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    selected: Boolean,
-    gradient: List<Color>,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Box(
-        modifier = modifier
-            .height(46.dp)
-            .clip(RoundedCornerShape(13.dp))
-            .background(
-                if (selected) Brush.horizontalGradient(gradient)
-                else Brush.horizontalGradient(
-                    listOf(
-                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-                    )
-                )
-            )
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = label,
-                color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                style = MaterialTheme.typography.bodyMedium
-            )
-        }
-    }
-}
-
-@Composable
 private fun OptionSwitchRow(
     title: String,
     subtitle: String,
@@ -1098,7 +1559,7 @@ private fun OptionSwitchRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp),
+            .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
@@ -1230,7 +1691,7 @@ private fun DownloadStatusCard(
                         }
                         Text(state.message, style = MaterialTheme.typography.bodySmall)
                         Text(
-                            "Mẹo: Với link Facebook / Instagram / Threads / X, hãy vào Cài đặt → Đăng nhập Cookie hoặc cập nhật yt-dlp.",
+                            "Mẹo: Với link Facebook / Instagram / Threads / X, hãy vào Cài đặt → Đăng nhập Cookie hoặc thử đổi mạng 4G/5G.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.85f)
                         )

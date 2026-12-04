@@ -63,7 +63,8 @@ data class DownloadRequestConfig(
     val audioFormat: AudioFormat = AudioFormat.M4A,
     val downloadPlaylist: Boolean = false,
     val useAria2c: Boolean = true,
-    val useCookies: Boolean = true
+    val useCookies: Boolean = true,
+    val selectedImageUrls: List<String> = emptyList()
 )
 
 sealed interface DownloadTaskState {

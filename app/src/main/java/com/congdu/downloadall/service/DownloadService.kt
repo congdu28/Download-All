@@ -101,7 +101,8 @@ class DownloadService : Service() {
                     audioFormat = AudioFormat.entries.getOrElse(intent.getIntExtra(EXTRA_AUDIO_FORMAT, 0)) { AudioFormat.M4A },
                     downloadPlaylist = intent.getBooleanExtra(EXTRA_PLAYLIST, false),
                     useAria2c = intent.getBooleanExtra(EXTRA_ARIA2C, true),
-                    useCookies = intent.getBooleanExtra(EXTRA_COOKIES, true)
+                    useCookies = intent.getBooleanExtra(EXTRA_COOKIES, true),
+                    selectedImageUrls = intent.getStringArrayListExtra(EXTRA_SELECTED_IMAGES).orEmpty()
                 )
                 startDownload(config)
             }
@@ -152,7 +153,8 @@ class DownloadService : Service() {
                             rawUrl = config.url,
                             stagingDir = stagingDir,
                             useCookies = config.useCookies,
-                            isCancelled = isCancelledFlag
+                            isCancelled = isCancelledFlag,
+                            preselectedUrls = config.selectedImageUrls
                         ) { progress, statusLine ->
                             reportProgress(progress, -1L, statusLine)
                         }
@@ -459,6 +461,7 @@ class DownloadService : Service() {
         private const val EXTRA_PLAYLIST = "extra_playlist"
         private const val EXTRA_ARIA2C = "extra_aria2c"
         private const val EXTRA_COOKIES = "extra_cookies"
+        private const val EXTRA_SELECTED_IMAGES = "extra_selected_images"
 
         fun start(context: Context, config: DownloadRequestConfig) {
             val intent = Intent(context, DownloadService::class.java).apply {
@@ -470,6 +473,9 @@ class DownloadService : Service() {
                 putExtra(EXTRA_PLAYLIST, config.downloadPlaylist)
                 putExtra(EXTRA_ARIA2C, config.useAria2c)
                 putExtra(EXTRA_COOKIES, config.useCookies)
+                if (config.selectedImageUrls.isNotEmpty()) {
+                    putStringArrayListExtra(EXTRA_SELECTED_IMAGES, ArrayList(config.selectedImageUrls))
+                }
             }
             context.startForegroundService(intent)
         }

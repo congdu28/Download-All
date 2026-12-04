@@ -76,8 +76,9 @@ jobs:
             - **`DownloadAll-${{ steps.release_tag.outputs.tag }}-arm64-v8a.apk`** *(Khuyên dùng)*: Nhẹ, tối ưu cho hầu hết điện thoại Android hiện đại (64-bit).
             - **`DownloadAll-${{ steps.release_tag.outputs.tag }}-armeabi-v7a.apk`**: Dành cho điện thoại Android đời cũ (32-bit).
 
-            ### Tính năng & tối ưu lớn ở bản ${{ steps.release_tag.outputs.tag }}
-            - **Siêu nhẹ (~25 MB – giảm hơn 50% dung lượng):** Gỡ gói FFmpeg 27 MB và thay bằng bộ ghép video + âm thanh `AndroidMediaMuxer` tích hợp sẵn trong hệ điều hành Android (**0 MB**), vẫn hỗ trợ tải YouTube 1080p / 2K / 4K và âm thanh chất lượng gốc.
-            - **Khắc phục lỗi ban IP TikTok (`Your IP address is blocked`):** Bổ sung bộ tải trực tiếp TikTok HD không logo + MP3 gốc không bị chặn IP, hiển thị ảnh thumbnail cả cho link rút gọn `vt.tiktok.com`.
-            - **Chống ban IP toàn diện:** Ép dùng IPv4 (`--force-ipv4`), giả lập Chrome User-Agent, `--geo-bypass` và `android_vr` client cho YouTube.
+            ### Tính năng & giao diện mới ở bản ${{ steps.release_tag.outputs.tag }}
+            - **Chọn từng ảnh muốn tải (Multi-Photo Picker):** Với bài viết có nhiều ảnh (TikTok 3 ảnh, X nhiều ảnh, Instagram/Threads...), tab **Ảnh** hiển thị lưới thumbnail từng ảnh kèm ô tick để bạn chọn đúng 1 ảnh hoặc nhiều ảnh muốn lưu, có nút Chọn tất cả / Bỏ chọn.
+            - **6 Logo gốc chuẩn vector & căn chỉnh cân đối:** Vẽ lại logo gốc của YouTube, TikTok, Facebook, Instagram, X, Threads chia đều 6 cột sắc nét.
+            - **Bố cục UI/UX hiện đại với 3 Tab nhỏ `Video` | `Nhạc` | `Ảnh`:** Gọn gàng, thẻ xem trước (thumbnail + tiêu đề + logo nguồn) tinh tế hơn, lưới chọn độ phân giải cân đối 3×2.
+            - Giữ nguyên dung lượng siêu nhẹ **~19 MB** và bộ chống ban IP TikTok HD không logo.
           files: release-apks/*.apk

@@ -24,16 +24,20 @@ object ImageDownloader {
         stagingDir: File,
         useCookies: Boolean,
         isCancelled: AtomicBoolean,
+        preselectedUrls: List<String> = emptyList(),
         onProgress: (Float, String) -> Unit
     ): Int {
         onProgress(-1f, "Đang phân tích liên kết ảnh...")
 
-        // 1. Check if URL itself is already a direct image
-        val directCheck = probeDirectImage(context, rawUrl, useCookies)
-        val imageUrls = if (directCheck != null) {
-            listOf(directCheck)
+        val imageUrls = if (preselectedUrls.isNotEmpty()) {
+            preselectedUrls.distinct()
         } else {
-            extractImageUrls(context, rawUrl, useCookies, onProgress)
+            val directCheck = probeDirectImage(context, rawUrl, useCookies)
+            if (directCheck != null) {
+                listOf(directCheck)
+            } else {
+                extractImageUrls(context, rawUrl, useCookies, onProgress)
+            }
         }
 
         if (isCancelled.get()) return 0
@@ -68,6 +72,29 @@ object ImageDownloader {
 
         onProgress(100f, "Đã tải xong $savedCount/$total ảnh")
         return savedCount
+    }
+
+    fun extractGalleryUrlsFast(context: Context, rawUrl: String, useCookies: Boolean = true): List<String> {
+        val direct = probeDirectImage(context, rawUrl, useCookies)
+        if (direct != null) return listOf(direct)
+
+        val lower = rawUrl.lowercase()
+        if (lower.contains("tiktok.com")) {
+            val tiktokImages = extractFromTikTok(rawUrl)
+            if (tiktokImages.isNotEmpty()) return tiktokImages
+        }
+        if (lower.contains("x.com/") || lower.contains("twitter.com/")) {
+            val twImages = extractFromTwitter(rawUrl)
+            if (twImages.isNotEmpty()) return twImages
+        }
+        if (lower.contains("youtube.com") || lower.contains("youtu.be")) {
+            val vid = extractYouTubeId(rawUrl)
+            if (!vid.isNullOrBlank()) {
+                val maxRes = "https://i.ytimg.com/vi/$vid/maxresdefault.jpg"
+                return listOf(if (probeDirectImage(context, maxRes, false) != null) maxRes else "https://i.ytimg.com/vi/$vid/hqdefault.jpg")
+            }
+        }
+        return extractFromHtml(context, rawUrl, useCookies)
     }
 
     private fun probeDirectImage(context: Context, url: String, useCookies: Boolean): String? {

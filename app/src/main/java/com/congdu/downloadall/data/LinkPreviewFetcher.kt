@@ -16,7 +16,8 @@ data class LinkPreviewInfo(
     val sourceName: String,
     val title: String?,
     val author: String?,
-    val thumbnail: Bitmap?
+    val thumbnail: Bitmap?,
+    val galleryImageUrls: List<String> = emptyList()
 )
 
 object LinkPreviewFetcher {
@@ -34,23 +35,25 @@ object LinkPreviewFetcher {
         var title: String? = null
         var author: String? = null
         var thumbUrl: String? = null
+        val galleryUrls = LinkedHashSet<String>()
 
         // 1. Direct image URL
         val pathLower = url.substringBefore("?").lowercase()
         if (pathLower.endsWith(".jpg") || pathLower.endsWith(".jpeg") ||
             pathLower.endsWith(".png") || pathLower.endsWith(".webp") || pathLower.endsWith(".gif")
         ) {
-            val bmp = downloadBitmap(context, url)
+            val bmp = downloadBitmap(context, url, maxWidth = 720)
             return@withContext LinkPreviewInfo(
                 url = url,
                 sourceName = sourceName,
                 title = url.substringAfterLast("/").substringBefore("?").ifBlank { "Hình ảnh trực tiếp" },
                 author = null,
-                thumbnail = bmp
+                thumbnail = bmp,
+                galleryImageUrls = listOf(url)
             )
         }
 
-        // 2. YouTube oEmbed + hqdefault thumbnail
+        // 2. YouTube oEmbed + thumbnail
         if (lower.contains("youtube.com") || lower.contains("youtu.be")) {
             runCatching {
                 val encoded = URLEncoder.encode(url, "UTF-8")
@@ -59,20 +62,27 @@ object LinkPreviewFetcher {
                 author = json.optString("author_name").takeIf { it.isNotBlank() }
                 thumbUrl = json.optString("thumbnail_url").takeIf { it.startsWith("http") }
             }
-            if (thumbUrl == null) {
-                val vid = Regex("""(?:v=|/shorts/|youtu\.be/|/embed/)([a-zA-Z0-9_-]{11})""").find(url)?.groupValues?.getOrNull(1)
-                if (!vid.isNullOrBlank()) {
-                    thumbUrl = "https://i.ytimg.com/vi/$vid/hqdefault.jpg"
-                }
+            val vid = Regex("""(?:v=|/shorts/|youtu\.be/|/embed/)([a-zA-Z0-9_-]{11})""").find(url)?.groupValues?.getOrNull(1)
+            if (!vid.isNullOrBlank()) {
+                val hq = "https://i.ytimg.com/vi/$vid/hqdefault.jpg"
+                if (thumbUrl == null) thumbUrl = hq
+                galleryUrls.add("https://i.ytimg.com/vi/$vid/maxresdefault.jpg")
+            } else if (thumbUrl != null) {
+                galleryUrls.add(thumbUrl!!)
             }
         }
 
-        // 3. TikTok (works reliably even for vt.tiktok.com / vm.tiktok.com short links!)
-        if (thumbUrl == null && lower.contains("tiktok.com")) {
+        // 3. TikTok (supports vt.tiktok.com, vm.tiktok.com AND multi-photo slideshows!)
+        if (lower.contains("tiktok.com")) {
             TikTokDownloader.fetchMeta(url)?.let { meta ->
                 title = meta.title.takeIf { it.isNotBlank() }
                 author = meta.author
-                thumbUrl = meta.coverUrl
+                thumbUrl = meta.coverUrl ?: meta.imageUrls.firstOrNull()
+                if (meta.imageUrls.isNotEmpty()) {
+                    galleryUrls.addAll(meta.imageUrls)
+                } else if (!meta.coverUrl.isNullOrBlank()) {
+                    galleryUrls.add(meta.coverUrl)
+                }
             }
             if (thumbUrl == null) {
                 runCatching {
@@ -81,12 +91,13 @@ object LinkPreviewFetcher {
                     title = title ?: json.optString("title").takeIf { it.isNotBlank() }
                     author = author ?: json.optString("author_name").takeIf { it.isNotBlank() }
                     thumbUrl = json.optString("thumbnail_url").takeIf { it.startsWith("http") }
+                    thumbUrl?.let { galleryUrls.add(it) }
                 }
             }
         }
 
-        // 4. X / Twitter via vxtwitter
-        if (thumbUrl == null && (lower.contains("x.com/") || lower.contains("twitter.com/"))) {
+        // 4. X / Twitter via vxtwitter (supports multi-photo tweets!)
+        if (lower.contains("x.com/") || lower.contains("twitter.com/")) {
             val match = Regex("""(?:x\.com|twitter\.com)/([^/\s]+)/status/(\d+)""", RegexOption.IGNORE_CASE).find(url)
             if (match != null) {
                 runCatching {
@@ -96,17 +107,26 @@ object LinkPreviewFetcher {
                     title = json.optString("text").takeIf { it.isNotBlank() }
                     author = json.optString("user_name").takeIf { it.isNotBlank() } ?: "@$user"
                     val mediaExt = json.optJSONArray("media_extended")
-                    if (mediaExt != null && mediaExt.length() > 0) {
-                        val first = mediaExt.getJSONObject(0)
-                        thumbUrl = first.optString("thumbnail_url").takeIf { it.startsWith("http") }
-                            ?: first.optString("url").takeIf { it.startsWith("http") && !it.contains(".mp4") }
+                    if (mediaExt != null) {
+                        for (i in 0 until mediaExt.length()) {
+                            val item = mediaExt.getJSONObject(i)
+                            val type = item.optString("type")
+                            val imgUrl = item.optString("url")
+                            val thumb = item.optString("thumbnail_url")
+                            if (type == "image" && imgUrl.startsWith("http")) {
+                                galleryUrls.add(imgUrl)
+                                if (thumbUrl == null) thumbUrl = imgUrl
+                            } else if (thumbUrl == null && thumb.startsWith("http")) {
+                                thumbUrl = thumb
+                            }
+                        }
                     }
                 }
             }
         }
 
-        // 5. Generic HTML OpenGraph (Instagram, Threads, Facebook, Reddit, Pinterest, Web)
-        if (title == null || thumbUrl == null) {
+        // 5. Generic HTML OpenGraph + Instagram/Threads carousel extraction
+        if (title == null || thumbUrl == null || galleryUrls.isEmpty()) {
             runCatching {
                 val html = httpGetText(context, url, useCookies = true)
                 if (title == null) {
@@ -115,26 +135,43 @@ object LinkPreviewFetcher {
                         ?: Regex("""<title[^>]*>(.*?)</title>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
                             .find(html)?.groupValues?.getOrNull(1)?.trim()
                 }
+                if (galleryUrls.isEmpty()) {
+                    // Check Instagram / Threads display_url carousel embeds
+                    Regex(""""display_url"\s*:\s*"(https?:[^"]+)"""").findAll(html).forEach { m ->
+                        val cleaned = cleanEscapedUrl(m.groupValues[1])
+                        if (cleaned.startsWith("http")) galleryUrls.add(cleaned)
+                    }
+                }
                 if (thumbUrl == null) {
                     thumbUrl = extractMeta(html, "og:image")
                         ?: extractMeta(html, "og:image:secure_url")
                         ?: extractMeta(html, "twitter:image")
+                        ?: galleryUrls.firstOrNull()
+                }
+                if (galleryUrls.isEmpty() && thumbUrl != null) {
+                    galleryUrls.add(thumbUrl!!)
                 }
             }
         }
 
         val cleanTitle = title?.let { decodeHtmlEntities(it).trim() }?.takeIf { it.isNotBlank() }
-        val cleanThumb = thumbUrl?.let { decodeHtmlEntities(it).trim() }?.takeIf { it.startsWith("http") }
-        val bitmap = cleanThumb?.let { downloadBitmap(context, it) }
+        val cleanThumb = thumbUrl?.let { cleanEscapedUrl(decodeHtmlEntities(it)) }?.takeIf { it.startsWith("http") }
+        val bitmap = cleanThumb?.let { downloadBitmap(context, it, maxWidth = 720) }
 
         LinkPreviewInfo(
             url = url,
             sourceName = sourceName,
             title = cleanTitle,
             author = author,
-            thumbnail = bitmap
+            thumbnail = bitmap,
+            galleryImageUrls = galleryUrls.map { cleanEscapedUrl(decodeHtmlEntities(it)) }.distinct().take(20)
         )
     }
+
+    suspend fun loadThumbnail(context: Context, imageUrl: String, maxWidth: Int = 360): Bitmap? =
+        withContext(Dispatchers.IO) {
+            downloadBitmap(context, imageUrl, maxWidth)
+        }
 
     fun detectSourceLabel(url: String): String {
         val lower = url.lowercase()
@@ -196,7 +233,7 @@ object LinkPreviewFetcher {
         return ""
     }
 
-    private fun downloadBitmap(context: Context, imageUrl: String): Bitmap? = runCatching {
+    private fun downloadBitmap(context: Context, imageUrl: String, maxWidth: Int): Bitmap? = runCatching {
         val conn = (URL(imageUrl).openConnection() as HttpURLConnection).apply {
             instanceFollowRedirects = true
             connectTimeout = 8_000
@@ -217,12 +254,20 @@ object LinkPreviewFetcher {
         val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, boundsOpts)
         var sampleSize = 1
-        while (boundsOpts.outWidth / sampleSize > 720) {
+        while (boundsOpts.outWidth / sampleSize > maxWidth) {
             sampleSize *= 2
         }
         val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)
     }.getOrNull()
+
+    private fun cleanEscapedUrl(raw: String): String {
+        return raw
+            .replace("\\u0026", "&")
+            .replace("\\u002F", "/")
+            .replace("\\/", "/")
+            .trim()
+    }
 
     private fun decodeHtmlEntities(text: String): String {
         return text
