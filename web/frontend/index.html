@@ -2,22 +2,64 @@
 <html lang="vi" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Download All — Web Desktop</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" id="metaThemeColor" content="#080c15" />
+  <title>Download All — Tải Video, Nhạc & Ảnh Đa Nền Tảng</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%2306b6d4'/%3E%3Cstop offset='50%25' stop-color='%233b82f6'/%3E%3Cstop offset='100%25' stop-color='%238b5cf6'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Cpath d='M32 16v24m0 0l-10-10m10 10l10-10M18 48h28' stroke='white' stroke-width='5' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E" />
+  <!-- Apply saved or system theme immediately before paint to prevent FOUC -->
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("da_theme");
+        var theme = saved || (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+        document.documentElement.setAttribute("data-theme", theme);
+        var m = document.getElementById("metaThemeColor");
+        if (m) m.setAttribute("content", theme === "light" ? "#f4f7fb" : "#080c15");
+      } catch (_) {}
+    })();
+  </script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/css/style.css" />
 </head>
 <body>
-  <!-- Auth Lock Overlay (shown only when DOWNLOAD_ALL_PASSWORD is set) -->
+  <!-- Reusable SVG Icon Sprite (crisp, consistent across Windows/macOS/Android/iOS) -->
+  <svg xmlns="http://www.w3.org/2000/svg" class="svg-sprite" aria-hidden="true">
+    <symbol id="ico-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></symbol>
+    <symbol id="ico-bolt" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></symbol>
+    <symbol id="ico-library" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/><polygon points="10 7.5 15 10 10 12.5 10 7.5" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="ico-history" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></symbol>
+    <symbol id="ico-settings" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
+    <symbol id="ico-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></symbol>
+    <symbol id="ico-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></symbol>
+    <symbol id="ico-link" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></symbol>
+    <symbol id="ico-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></symbol>
+    <symbol id="ico-clipboard" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></symbol>
+    <symbol id="ico-video" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></symbol>
+    <symbol id="ico-music" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></symbol>
+    <symbol id="ico-image" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></symbol>
+    <symbol id="ico-play" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></symbol>
+    <symbol id="ico-headphones" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></symbol>
+    <symbol id="ico-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></symbol>
+    <symbol id="ico-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></symbol>
+    <symbol id="ico-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></symbol>
+    <symbol id="ico-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></symbol>
+    <symbol id="ico-upload" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></symbol>
+    <symbol id="ico-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+    <symbol id="ico-sparkles" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/></symbol>
+    <symbol id="ico-cookie" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a10 10 0 1 0 10 10 4 4 0 0 1-5-5 4 4 0 0 1-5-5"/><circle cx="8.5" cy="10.5" r="1" fill="currentColor"/><circle cx="10.5" cy="15.5" r="1" fill="currentColor"/><circle cx="15.5" cy="13.5" r="1" fill="currentColor"/></symbol>
+    <symbol id="ico-inbox" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></symbol>
+  </svg>
+
+  <!-- Auth Lock Overlay -->
   <div id="authOverlay" class="auth-overlay hidden">
     <div class="auth-card">
-      <div class="brand-logo large">
-        <span class="brand-icon">⬇</span>
+      <div class="brand-logo">
+        <span class="brand-icon"><svg class="ico lg"><use href="#ico-download"/></svg></span>
         <div>
           <h1>Download All</h1>
-          <p class="muted">Phiên bản Web Self-Hosted</p>
+          <p class="muted small-text" style="margin:2px 0 0">Phiên bản Web Self-Hosted</p>
         </div>
       </div>
       <p class="auth-desc">Máy chủ này đang bật bảo vệ bằng mật khẩu. Vui lòng nhập mật khẩu để tiếp tục.</p>
@@ -30,30 +72,37 @@
   </div>
 
   <div class="app-shell">
-    <!-- Sidebar Navigation -->
+    <!-- Sidebar (Desktop) / Sticky Top Header + Bottom Nav (Mobile) -->
     <aside class="sidebar">
-      <div class="brand-logo">
-        <span class="brand-icon">⬇</span>
-        <div>
-          <div class="brand-title">Download All</div>
-          <div class="brand-sub">Web Desktop <span id="appVersionBadge" class="pill-mini">v2.6</span></div>
+      <div class="sidebar-top-row">
+        <div class="brand-logo">
+          <span class="brand-icon"><svg class="ico lg"><use href="#ico-download"/></svg></span>
+          <div>
+            <div class="brand-title">Download All</div>
+            <div class="brand-sub">Web <span id="appVersionBadge" class="pill-mini">v2.6</span></div>
+          </div>
         </div>
+
+        <!-- Mobile-only quick theme button in top bar -->
+        <button id="mobileThemeBtn" type="button" class="icon-btn mobile-only" aria-label="Đổi giao diện Sáng/Tối" title="Đổi giao diện Sáng/Tối">
+          <svg class="ico" id="mobileThemeIco"><use href="#ico-moon"/></svg>
+        </button>
       </div>
 
-      <nav class="nav-menu">
-        <button class="nav-item active" data-tab="home">
-          <span class="nav-ico">⚡</span>
-          <span>Tải xuống & Tìm kiếm</span>
+      <nav class="nav-menu" aria-label="Điều hướng chính">
+        <button type="button" class="nav-item active" data-tab="home">
+          <svg class="ico nav-ico"><use href="#ico-bolt"/></svg>
+          <span class="nav-label">Tải xuống</span>
           <span id="activeTaskBadge" class="badge hidden">0</span>
         </button>
-        <button class="nav-item" data-tab="library">
-          <span class="nav-ico">🎬</span>
-          <span id="libraryNavLabel">Thư viện đã tải</span>
+        <button type="button" class="nav-item" data-tab="library">
+          <svg class="ico nav-ico" id="libraryNavIco"><use href="#ico-library"/></svg>
+          <span class="nav-label" id="libraryNavLabel">Thư viện</span>
           <span id="libraryCountBadge" class="badge muted-badge">0</span>
         </button>
-        <button class="nav-item" data-tab="settings">
-          <span class="nav-ico">⚙️</span>
-          <span>Cài đặt & Cookie</span>
+        <button type="button" class="nav-item" data-tab="settings">
+          <svg class="ico nav-ico"><use href="#ico-settings"/></svg>
+          <span class="nav-label">Cài đặt</span>
         </button>
       </nav>
 
@@ -62,8 +111,9 @@
           <span class="dot dot-ok"></span>
           <span>Đang kết nối...</span>
         </div>
-        <button id="themeToggleBtn" class="btn btn-ghost small full-width" title="Đổi giao diện Sáng/Tối">
-          🌙 Giao diện tối
+        <button id="themeToggleBtn" type="button" class="btn btn-ghost small full-width" title="Đổi giao diện Sáng/Tối">
+          <svg class="ico" id="desktopThemeIco"><use href="#ico-moon"/></svg>
+          <span id="desktopThemeLabel">Giao diện tối</span>
         </button>
       </div>
     </aside>
@@ -75,7 +125,7 @@
         <header class="page-header">
           <div>
             <h2>Tải Video, Nhạc & Ảnh Đa Nền Tảng</h2>
-            <p class="muted">Dán liên kết từ YouTube, TikTok, Facebook, Instagram, Threads, X… hoặc nhập từ khóa để tìm kiếm trực tiếp.</p>
+            <p class="muted">Dán liên kết từ YouTube, TikTok, Facebook, Instagram, Threads, X… hoặc nhập từ khóa để tìm kiếm.</p>
           </div>
           <div class="platform-chips">
             <span class="p-chip yt">YouTube</span>
@@ -90,23 +140,48 @@
         <div class="card hero-card">
           <div class="mode-switch-row">
             <div class="segmented" id="inputModeSwitch">
-              <button class="seg-btn active" data-mode="url">🔗 Dán liên kết</button>
-              <button class="seg-btn" data-mode="search-yt">▶ Tìm YouTube</button>
-              <button class="seg-btn" data-mode="search-tt">🎵 Tìm TikTok</button>
+              <button type="button" class="seg-btn active" data-mode="url">
+                <svg class="ico sm"><use href="#ico-link"/></svg>
+                <span>Dán liên kết</span>
+              </button>
+              <button type="button" class="seg-btn" data-mode="search-yt">
+                <svg class="ico sm"><use href="#ico-play"/></svg>
+                <span>Tìm YouTube</span>
+              </button>
+              <button type="button" class="seg-btn" data-mode="search-tt">
+                <svg class="ico sm"><use href="#ico-music"/></svg>
+                <span>Tìm TikTok</span>
+              </button>
             </div>
-            <button id="pasteBtn" class="btn btn-ghost small">📋 Dán Clipboard</button>
+            <button id="pasteBtn" type="button" class="btn btn-ghost small">
+              <svg class="ico sm"><use href="#ico-clipboard"/></svg>
+              <span>Dán Clipboard</span>
+            </button>
           </div>
 
           <form id="mainInputForm" class="input-bar">
-            <input
-              id="mainInput"
-              type="text"
-              placeholder="Dán link YouTube, TikTok, Facebook, Instagram, X..."
-              autocomplete="off"
-            />
-            <button type="button" id="clearInputBtn" class="icon-btn hidden" title="Xóa">✕</button>
-            <button type="button" id="analyzeBtn" class="btn btn-secondary">🔍 Phân tích</button>
-            <button type="submit" id="primaryActionBtn" class="btn btn-primary">⬇ Tải ngay</button>
+            <div class="input-field-wrap">
+              <input
+                id="mainInput"
+                type="text"
+                placeholder="Dán link YouTube, TikTok, Facebook, Instagram, X..."
+                autocomplete="off"
+                enterkeyhint="go"
+              />
+              <button type="button" id="clearInputBtn" class="input-clear-btn hidden" aria-label="Xóa nội dung" title="Xóa">
+                <svg class="ico sm"><use href="#ico-close"/></svg>
+              </button>
+            </div>
+            <div class="input-actions">
+              <button type="button" id="analyzeBtn" class="btn btn-secondary">
+                <svg class="ico sm"><use href="#ico-search"/></svg>
+                <span>Phân tích</span>
+              </button>
+              <button type="submit" id="primaryActionBtn" class="btn btn-primary">
+                <svg class="ico sm" id="primaryActionIco"><use href="#ico-download"/></svg>
+                <span id="primaryActionText">Tải ngay</span>
+              </button>
+            </div>
           </form>
 
           <!-- Download Options Bar -->
@@ -114,9 +189,18 @@
             <div class="option-group">
               <label>Loại tệp</label>
               <div class="segmented compact" id="mediaTypeSwitch">
-                <button type="button" class="seg-btn active" data-type="VIDEO">🎬 Video</button>
-                <button type="button" class="seg-btn" data-type="AUDIO">🎵 Nhạc</button>
-                <button type="button" class="seg-btn" data-type="IMAGE">🖼️ Ảnh</button>
+                <button type="button" class="seg-btn active" data-type="VIDEO">
+                  <svg class="ico sm"><use href="#ico-video"/></svg>
+                  <span>Video</span>
+                </button>
+                <button type="button" class="seg-btn" data-type="AUDIO">
+                  <svg class="ico sm"><use href="#ico-music"/></svg>
+                  <span>Nhạc</span>
+                </button>
+                <button type="button" class="seg-btn" data-type="IMAGE">
+                  <svg class="ico sm"><use href="#ico-image"/></svg>
+                  <span>Ảnh</span>
+                </button>
               </div>
             </div>
 
@@ -135,29 +219,31 @@
             <div class="option-group hidden" id="audioFormatGroup">
               <label for="audioFormatSelect">Định dạng Nhạc</label>
               <select id="audioFormatSelect">
-                <option value="ORIGINAL">Gốc chất lượng cao (Opus/Best)</option>
+                <option value="ORIGINAL">Gốc chất lượng cao (Opus / Best)</option>
                 <option value="MP3">MP3 (320kbps)</option>
                 <option value="M4A">M4A (192kbps • Tương thích mọi máy)</option>
                 <option value="FLAC">FLAC (Lossless)</option>
               </select>
             </div>
 
-            <div class="option-toggles">
+            <div class="option-toggles" id="serverOnlyToggles">
               <label class="toggle-chip" id="hifiToggleWrap" title="Chuẩn hóa âm lượng & nâng âm thanh video lên AAC 256kbps">
                 <input type="checkbox" id="hifiAudioCheck" />
-                <span>✨ Hi-Fi Boost</span>
+                <svg class="ico xs"><use href="#ico-sparkles"/></svg>
+                <span>Hi-Fi Boost</span>
               </label>
-              <label class="toggle-chip" title="Tải toàn bộ danh sách phát nếu link là playlist">
+              <label class="toggle-chip" id="playlistToggleWrap" title="Tải toàn bộ danh sách phát nếu link là playlist">
                 <input type="checkbox" id="playlistCheck" />
-                <span>📑 Playlist</span>
+                <span>Playlist</span>
               </label>
-              <label class="toggle-chip" title="Tăng tốc tải đa luồng bằng aria2c">
+              <label class="toggle-chip" id="aria2cToggleWrap" title="Tăng tốc tải đa luồng bằng aria2c">
                 <input type="checkbox" id="aria2cCheck" checked />
-                <span>🚀 aria2c</span>
+                <span>aria2c</span>
               </label>
-              <label class="toggle-chip" title="Dùng cookies.txt đã lưu cho Facebook/Instagram/Threads/X">
+              <label class="toggle-chip" id="cookieToggleWrap" title="Dùng cookies.txt đã lưu cho Facebook/Instagram/Threads/X">
                 <input type="checkbox" id="useCookiesCheck" checked />
-                <span>🍪 Cookie</span>
+                <svg class="ico xs"><use href="#ico-cookie"/></svg>
+                <span>Cookie</span>
               </label>
             </div>
           </div>
@@ -166,8 +252,11 @@
         <!-- Link Preview Result Card -->
         <div id="linkPreviewCard" class="card preview-card hidden">
           <div class="preview-layout">
-            <div class="preview-thumb-wrap">
+            <div class="preview-thumb-wrap" id="previewThumbWrap">
               <img id="previewThumb" src="" alt="Thumbnail" />
+              <div id="previewThumbFallback" class="thumb-fallback hidden">
+                <svg class="ico xl"><use href="#ico-video"/></svg>
+              </div>
               <span id="previewDuration" class="duration-badge hidden"></span>
               <span id="previewPlatform" class="platform-badge">Web</span>
             </div>
@@ -176,9 +265,18 @@
               <p id="previewMeta" class="muted"></p>
               <div id="previewImagePicker" class="image-picker hidden"></div>
               <div class="preview-actions">
-                <button id="previewOnlineVideoBtn" class="btn btn-secondary small">▶ Xem trước Video</button>
-                <button id="previewOnlineAudioBtn" class="btn btn-ghost small">🎧 Nghe thử Nhạc</button>
-                <button id="previewDownloadBtn" class="btn btn-primary small">⬇ Tải xuống ngay</button>
+                <button id="previewOnlineVideoBtn" type="button" class="btn btn-secondary small">
+                  <svg class="ico sm"><use href="#ico-play"/></svg>
+                  <span>Xem trước Video</span>
+                </button>
+                <button id="previewOnlineAudioBtn" type="button" class="btn btn-ghost small">
+                  <svg class="ico sm"><use href="#ico-headphones"/></svg>
+                  <span>Nghe thử Nhạc</span>
+                </button>
+                <button id="previewDownloadBtn" type="button" class="btn btn-primary small">
+                  <svg class="ico sm"><use href="#ico-download"/></svg>
+                  <span>Tải xuống ngay</span>
+                </button>
               </div>
             </div>
           </div>
@@ -188,11 +286,11 @@
         <div id="searchResultsSection" class="hidden">
           <div class="section-header">
             <h3 id="searchResultsTitle">Kết quả tìm kiếm</h3>
-            <button id="closeSearchBtn" class="btn btn-ghost small">Đóng kết quả</button>
+            <button id="closeSearchBtn" type="button" class="btn btn-ghost small">Đóng kết quả</button>
           </div>
           <div id="searchResultsGrid" class="search-grid"></div>
           <div class="center-row">
-            <button id="loadMoreSearchBtn" class="btn btn-secondary hidden">Tải thêm kết quả</button>
+            <button id="loadMoreSearchBtn" type="button" class="btn btn-secondary hidden">Tải thêm kết quả</button>
           </div>
         </div>
 
@@ -200,11 +298,14 @@
         <div class="section-block">
           <div class="section-header">
             <h3>Tiến trình tải xuống</h3>
-            <button id="clearFinishedBtn" class="btn btn-ghost small">🧹 Xóa mục đã xong</button>
+            <button id="clearFinishedBtn" type="button" class="btn btn-ghost small">
+              <svg class="ico sm"><use href="#ico-trash"/></svg>
+              <span>Xóa mục đã xong</span>
+            </button>
           </div>
           <div id="tasksContainer" class="tasks-list">
             <div class="empty-state">
-              <div class="empty-icon">📥</div>
+              <div class="empty-icon"><svg class="ico xl"><use href="#ico-inbox"/></svg></div>
               <p>Chưa có tác vụ tải nào. Dán liên kết ở trên để bắt đầu!</p>
             </div>
           </div>
@@ -216,20 +317,35 @@
         <header class="page-header">
           <div>
             <h2 id="libraryPageTitle">Thư viện đã tải</h2>
-            <p class="muted" id="libraryStatsText">Đang tải danh sách tệp...</p>
+            <p class="muted" id="libraryStatsText">Đang tải danh sách...</p>
           </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button id="refreshLibraryBtn" class="btn btn-secondary small">🔄 Làm mới</button>
-            <button id="clearAllHistoryBtn" class="btn btn-danger small hidden">🗑️ Xóa tất cả lịch sử</button>
+          <div class="header-actions">
+            <button id="refreshLibraryBtn" type="button" class="btn btn-secondary small">
+              <svg class="ico sm"><use href="#ico-refresh"/></svg>
+              <span>Làm mới</span>
+            </button>
+            <button id="clearAllHistoryBtn" type="button" class="btn btn-danger small hidden">
+              <svg class="ico sm"><use href="#ico-trash"/></svg>
+              <span>Xóa tất cả lịch sử</span>
+            </button>
           </div>
         </header>
 
         <div class="library-toolbar">
           <div class="segmented" id="libraryFilterSwitch">
-            <button class="seg-btn active" data-kind="ALL">Tất cả</button>
-            <button class="seg-btn" data-kind="VIDEO">🎬 Video</button>
-            <button class="seg-btn" data-kind="AUDIO">🎵 Nhạc</button>
-            <button class="seg-btn" data-kind="IMAGE">🖼️ Ảnh</button>
+            <button type="button" class="seg-btn active" data-kind="ALL">Tất cả</button>
+            <button type="button" class="seg-btn" data-kind="VIDEO">
+              <svg class="ico sm"><use href="#ico-video"/></svg>
+              <span>Video</span>
+            </button>
+            <button type="button" class="seg-btn" data-kind="AUDIO">
+              <svg class="ico sm"><use href="#ico-music"/></svg>
+              <span>Nhạc</span>
+            </button>
+            <button type="button" class="seg-btn" data-kind="IMAGE">
+              <svg class="ico sm"><use href="#ico-image"/></svg>
+              <span>Ảnh</span>
+            </button>
           </div>
           <input id="librarySearchInput" type="search" class="search-mini" placeholder="Tìm theo tên tệp..." />
         </div>
@@ -237,52 +353,61 @@
         <div id="libraryGrid" class="library-grid"></div>
       </section>
 
-      <!-- TAB 3: SETTINGS & COOKIES -->
+      <!-- TAB 3: SETTINGS -->
       <section id="tab-settings" class="tab-panel">
         <header class="page-header">
           <div>
-            <h2>Cài đặt & Quản lý lõi</h2>
-            <p class="muted">Cập nhật yt-dlp, quản lý Cookie đăng nhập và tùy chỉnh hành vi trình duyệt.</p>
+            <h2>Cài đặt & Công cụ hỗ trợ</h2>
+            <p class="muted">Tùy chỉnh giao diện, công cụ tải video riêng tư an toàn và thông tin lõi xử lý.</p>
           </div>
         </header>
 
         <div class="settings-grid">
           <!-- Engine Core Card -->
           <div class="card">
-            <h3>🚀 Lõi tải xuống</h3>
+            <h3 class="card-heading">
+              <svg class="ico"><use href="#ico-bolt"/></svg>
+              <span>Thông tin lõi tải xuống</span>
+            </h3>
             <div class="kv-list" id="engineInfoList">
               <div class="kv-row"><span>Phiên bản Web</span><strong id="setAppVer">—</strong></div>
               <div class="kv-row"><span>yt-dlp</span><strong id="setYtdlpVer">—</strong></div>
               <div class="kv-row"><span>FFmpeg</span><strong id="setFfmpeg">—</strong></div>
               <div class="kv-row"><span>aria2c (Đa luồng)</span><strong id="setAria2c">—</strong></div>
-              <div class="kv-row"><span>Tải đồng thời tối đa</span><strong id="setMaxConc">—</strong></div>
+              <div class="kv-row"><span>Chế độ tải</span><strong id="setMaxConc">—</strong></div>
             </div>
-            <div class="card-actions">
-              <button id="updateYtdlpBtn" class="btn btn-primary">⬆ Cập nhật yt-dlp mới nhất</button>
+            <div class="card-actions" id="updateYtdlpWrap">
+              <button id="updateYtdlpBtn" type="button" class="btn btn-primary">
+                <svg class="ico sm"><use href="#ico-upload"/></svg>
+                <span>Cập nhật yt-dlp mới nhất</span>
+              </button>
             </div>
             <p id="updateYtdlpMsg" class="muted small-text hidden"></p>
           </div>
 
-          <!-- Browser Preferences Card -->
+          <!-- Appearance & Preferences Card -->
           <div class="card">
-            <h3>💻 Tùy chọn Desktop</h3>
+            <h3 class="card-heading">
+              <svg class="ico"><use href="#ico-settings"/></svg>
+              <span>Giao diện & Tùy chọn</span>
+            </h3>
             <div class="pref-row">
               <div>
-                <strong>Tự động tải tệp về máy tính khi hoàn tất</strong>
-                <p class="muted small-text">Tự kích hoạt tải xuống trình duyệt ngay khi server xử lý xong.</p>
+                <strong>Chế độ giao diện (Sáng / Tối)</strong>
+                <p class="muted small-text">Chuyển đổi nhanh giữa bảng màu Deep Slate tối và nền sáng rõ nét.</p>
               </div>
-              <label class="switch">
-                <input type="checkbox" id="autoBrowserDownloadCheck" />
+              <label class="switch" aria-label="Chuyển giao diện Sáng/Tối">
+                <input type="checkbox" id="settingsDarkModeCheck" checked />
                 <span class="slider"></span>
               </label>
             </div>
             <div class="pref-row">
               <div>
-                <strong>Giao diện tối (Dark Mode)</strong>
-                <p class="muted small-text">Đồng bộ bảng màu Deep Slate của Download All Android.</p>
+                <strong>Tự động lưu tệp về máy khi xong</strong>
+                <p class="muted small-text">Tự kích hoạt lưu xuống thư mục Downloads ngay khi hoàn tất.</p>
               </div>
-              <label class="switch">
-                <input type="checkbox" id="settingsDarkModeCheck" checked />
+              <label class="switch" aria-label="Tự động lưu tệp về máy">
+                <input type="checkbox" id="autoBrowserDownloadCheck" checked />
                 <span class="slider"></span>
               </label>
             </div>
@@ -291,7 +416,7 @@
                 <strong>Phiên đăng nhập</strong>
                 <p class="muted small-text">Khóa lại giao diện trên trình duyệt này.</p>
               </div>
-              <button id="logoutBtn" class="btn btn-danger small">Đăng xuất</button>
+              <button id="logoutBtn" type="button" class="btn btn-danger small">Đăng xuất</button>
             </div>
           </div>
 
@@ -299,18 +424,21 @@
           <div id="safeHelperCard" class="card span-2 safe-helper-card">
             <div class="section-header">
               <div>
-                <h3>🛡️ Tải Video Riêng Tư An Toàn (Không gửi Cookie)</h3>
-                <p class="muted small-text">
+                <h3 class="card-heading">
+                  <svg class="ico" style="color:var(--brand-emerald)"><use href="#ico-shield"/></svg>
+                  <span>Tải Video Riêng Tư An Toàn (Không gửi Cookie)</span>
+                </h3>
+                <p class="muted small-text" style="margin:6px 0 0">
                   Dành cho Facebook Reel / nhóm kín / video cần đăng nhập mà tài khoản của bạn có quyền xem.
-                  Chạy <strong>100% ngay trên trình duyệt máy bạn</strong> — tuyệt đối không đọc hay gửi cookie lên server, an toàn tuyệt đối cho tài khoản.
+                  Chạy <strong>100% ngay trên trình duyệt máy bạn</strong> — tuyệt đối không đọc hay gửi cookie lên server.
                 </p>
               </div>
-              <span class="pill ok">An toàn 100%</span>
+              <span class="pill ok">0% Cookie</span>
             </div>
 
             <div class="bookmarklet-box">
               <div class="bookmarklet-steps">
-                <strong>Cách dùng Bookmarklet (không cần cài đặt):</strong>
+                <strong>Cách dùng Bookmarklet trên Desktop (không cần cài đặt):</strong>
                 <ol class="small-text muted">
                   <li>Hiện thanh dấu trang Chrome/Edge (<code>Ctrl + Shift + B</code>).</li>
                   <li>Kéo nút xanh bên dưới thả lên thanh dấu trang (chỉ làm 1 lần).</li>
@@ -319,25 +447,31 @@
               </div>
               <div class="bookmarklet-actions">
                 <a id="bookmarkletLink" class="btn btn-primary bookmarklet-drag" href="#" title="Kéo nút này thả lên thanh dấu trang trình duyệt">
-                  ⚡ Download All (An toàn)
+                  <svg class="ico sm"><use href="#ico-bolt"/></svg>
+                  <span>Download All (An toàn)</span>
                 </a>
-                <button id="copyBookmarkletBtn" type="button" class="btn btn-secondary small">📋 Sao chép mã</button>
+                <button id="copyBookmarkletBtn" type="button" class="btn btn-secondary small">
+                  <svg class="ico sm"><use href="#ico-copy"/></svg>
+                  <span>Sao chép mã</span>
+                </button>
               </div>
             </div>
 
             <p class="muted small-text" style="margin:12px 0 0">
-              💡 <strong>Mẹo nâng cao:</strong> Nếu muốn 1 nút cố định trên thanh công cụ trình duyệt (tải không lo bị chặn CORS/CSP), bạn có thể cài tiện ích mini có sẵn trong thư mục <code>web/extension/</code> của repo qua <code>chrome://extensions</code> → <em>Load unpacked</em>.
+              <strong>Mẹo nâng cao:</strong> Nếu muốn 1 nút cố định trên thanh công cụ trình duyệt, bạn có thể cài tiện ích mini trong thư mục <code>web/extension/</code> của repo qua <code>chrome://extensions</code> → <em>Load unpacked</em>.
             </p>
           </div>
 
-          <!-- Cookie Manager Card -->
-          <div class="card span-2">
+          <!-- Cookie Manager Card (shown on self-hosted / Docker) -->
+          <div id="cookieManagerCard" class="card span-2">
             <div class="section-header">
               <div>
-                <h3>🍪 Quản lý Cookies (Netscape cookies.txt)</h3>
-                <p class="muted small-text">
-                  Cần thiết cho Facebook, Instagram, Threads, X hoặc video YouTube giới hạn độ tuổi/đăng nhập.
-                  Bạn có thể xuất file <code>cookies.txt</code> từ Chrome/Edge bằng tiện ích <em>Get cookies.txt LOCALLY</em>.
+                <h3 class="card-heading">
+                  <svg class="ico"><use href="#ico-cookie"/></svg>
+                  <span>Quản lý Cookies (Netscape cookies.txt)</span>
+                </h3>
+                <p class="muted small-text" style="margin:6px 0 0">
+                  Dành cho máy chủ tự host (Docker/LAN). Bạn có thể xuất tệp <code>cookies.txt</code> từ trình duyệt bằng tiện ích <em>Get cookies.txt LOCALLY</em>.
                 </p>
               </div>
               <span id="cookieStatusPill" class="pill">Chưa có cookie</span>
@@ -345,14 +479,22 @@
 
             <div class="cookie-upload-row">
               <input type="file" id="cookieFileInput" accept=".txt" />
-              <button id="uploadCookieFileBtn" class="btn btn-secondary small">📤 Tải tệp cookies.txt</button>
-              <button id="clearCookieBtn" class="btn btn-danger small">🗑️ Xóa Cookie</button>
+              <button id="uploadCookieFileBtn" type="button" class="btn btn-secondary small">
+                <svg class="ico sm"><use href="#ico-upload"/></svg>
+                <span>Tải tệp cookies.txt</span>
+              </button>
+              <button id="clearCookieBtn" type="button" class="btn btn-danger small">
+                <svg class="ico sm"><use href="#ico-trash"/></svg>
+                <span>Xóa Cookie</span>
+              </button>
             </div>
 
             <div class="cookie-paste-box">
               <label for="cookieTextarea">Hoặc dán trực tiếp nội dung Netscape cookies.txt:</label>
               <textarea id="cookieTextarea" rows="5" placeholder="# Netscape HTTP Cookie File&#10;.youtube.com&#9;TRUE&#9;/&#9;TRUE&#9;..."></textarea>
-              <button id="saveCookieTextBtn" class="btn btn-primary small">💾 Lưu nội dung Cookie</button>
+              <div>
+                <button id="saveCookieTextBtn" type="button" class="btn btn-primary small">Lưu nội dung Cookie</button>
+              </div>
             </div>
           </div>
         </div>
@@ -361,7 +503,7 @@
   </div>
 
   <!-- Online Preview & Library Video/Image Modal -->
-  <div id="mediaModal" class="modal hidden">
+  <div id="mediaModal" class="modal hidden" role="dialog" aria-modal="true">
     <div class="modal-backdrop" id="mediaModalBackdrop"></div>
     <div class="modal-content">
       <div class="modal-header">
@@ -369,7 +511,9 @@
           <span id="modalBadge" class="pill-mini">Preview</span>
           <h3 id="modalTitle">Đang tải...</h3>
         </div>
-        <button id="closeMediaModalBtn" class="icon-btn">✕</button>
+        <button id="closeMediaModalBtn" type="button" class="icon-btn" aria-label="Đóng">
+          <svg class="ico sm"><use href="#ico-close"/></svg>
+        </button>
       </div>
       <div class="modal-body">
         <div id="modalLoading" class="modal-loading hidden">
@@ -383,16 +527,22 @@
       <div class="modal-footer">
         <div id="speedPicker" class="speed-picker hidden">
           <span class="muted small-text">Tốc độ:</span>
-          <button class="speed-btn" data-rate="0.5">0.5x</button>
-          <button class="speed-btn" data-rate="0.75">0.75x</button>
-          <button class="speed-btn active" data-rate="1">1x</button>
-          <button class="speed-btn" data-rate="1.25">1.25x</button>
-          <button class="speed-btn" data-rate="1.5">1.5x</button>
-          <button class="speed-btn" data-rate="2">2x</button>
+          <button type="button" class="speed-btn" data-rate="0.5">0.5x</button>
+          <button type="button" class="speed-btn" data-rate="0.75">0.75x</button>
+          <button type="button" class="speed-btn active" data-rate="1">1x</button>
+          <button type="button" class="speed-btn" data-rate="1.25">1.25x</button>
+          <button type="button" class="speed-btn" data-rate="1.5">1.5x</button>
+          <button type="button" class="speed-btn" data-rate="2">2x</button>
         </div>
         <div class="modal-footer-actions">
-          <a id="modalDownloadLink" class="btn btn-primary small hidden" download>⬇ Tải về máy</a>
-          <button id="modalQueueDownloadBtn" class="btn btn-primary small hidden">⬇ Tải xuống ngay</button>
+          <a id="modalDownloadLink" class="btn btn-primary small hidden" download>
+            <svg class="ico sm"><use href="#ico-download"/></svg>
+            <span>Tải về máy</span>
+          </a>
+          <button id="modalQueueDownloadBtn" type="button" class="btn btn-primary small hidden">
+            <svg class="ico sm"><use href="#ico-download"/></svg>
+            <span>Tải xuống ngay</span>
+          </button>
         </div>
       </div>
     </div>
@@ -401,15 +551,17 @@
   <!-- Persistent Bottom Music Player -->
   <div id="musicBar" class="music-bar hidden">
     <div class="music-bar-info">
-      <span class="music-disc">🎵</span>
+      <span class="music-disc"><svg class="ico"><use href="#ico-music"/></svg></span>
       <div class="music-bar-title" id="musicBarTitle">Đang phát...</div>
     </div>
     <audio id="globalAudioPlayer" controls></audio>
-    <button id="closeMusicBarBtn" class="icon-btn" title="Đóng trình phát">✕</button>
+    <button id="closeMusicBarBtn" type="button" class="icon-btn" aria-label="Đóng trình phát" title="Đóng trình phát">
+      <svg class="ico sm"><use href="#ico-close"/></svg>
+    </button>
   </div>
 
   <!-- Toast Container -->
-  <div id="toastContainer" class="toast-container"></div>
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
   <script src="/js/app.js"></script>
 </body>

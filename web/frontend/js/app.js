@@ -19,11 +19,15 @@
     modalTargetUrl: null,
     serverlessMode: false,
     autoBrowserDownload: localStorage.getItem("da_auto_dl") !== "0",
-    theme: localStorage.getItem("da_theme") || "dark",
+    theme: document.documentElement.getAttribute("data-theme") || localStorage.getItem("da_theme") || "dark",
     abortControllers: new Map(),
   };
 
   const $ = (id) => document.getElementById(id);
+
+  function iconSvg(name, size = "sm") {
+    return `<svg class="ico ${size}"><use href="#ico-${name}"/></svg>`;
+  }
 
   // ─── Utilities ───────────────────────────────────────────────────────────
 
@@ -80,11 +84,22 @@
   // ─── Theme & Preferences ─────────────────────────────────────────────────
 
   function applyTheme(theme) {
-    state.theme = theme;
-    document.documentElement.setAttribute("data-theme", theme);
-    localStorage.setItem("da_theme", theme);
-    $("themeToggleBtn").textContent = theme === "dark" ? "🌙 Giao diện tối" : "☀️ Giao diện sáng";
-    $("settingsDarkModeCheck").checked = theme === "dark";
+    const normalized = theme === "light" ? "light" : "dark";
+    state.theme = normalized;
+    document.documentElement.setAttribute("data-theme", normalized);
+    localStorage.setItem("da_theme", normalized);
+
+    const iconHref = normalized === "dark" ? "#ico-moon" : "#ico-sun";
+    const desktopIco = $("desktopThemeIco");
+    const mobileIco = $("mobileThemeIco");
+    if (desktopIco) desktopIco.innerHTML = `<use href="${iconHref}"/>`;
+    if (mobileIco) mobileIco.innerHTML = `<use href="${iconHref}"/>`;
+    const labelEl = $("desktopThemeLabel");
+    if (labelEl) labelEl.textContent = normalized === "dark" ? "Giao diện tối" : "Giao diện sáng";
+    const darkCheck = $("settingsDarkModeCheck");
+    if (darkCheck) darkCheck.checked = normalized === "dark";
+    const metaTheme = $("metaThemeColor");
+    if (metaTheme) metaTheme.setAttribute("content", normalized === "light" ? "#f4f7fb" : "#080c15");
   }
 
   // ─── Auth ────────────────────────────────────────────────────────────────
@@ -441,20 +456,28 @@
 
     const input = $("mainInput");
     const analyzeBtn = $("analyzeBtn");
-    const primaryBtn = $("primaryActionBtn");
+    const actionsWrap = analyzeBtn.parentElement;
+    const primaryIco = $("primaryActionIco");
+    const primaryText = $("primaryActionText");
 
     if (mode === "url") {
       input.placeholder = "Dán link YouTube, TikTok, Facebook, Instagram, X...";
       analyzeBtn.classList.remove("hidden");
-      primaryBtn.textContent = "⬇ Tải ngay";
+      if (actionsWrap) actionsWrap.classList.remove("single-col");
+      if (primaryIco) primaryIco.innerHTML = `<use href="#ico-download"/>`;
+      if (primaryText) primaryText.textContent = "Tải ngay";
     } else if (mode === "search-yt") {
       input.placeholder = "Nhập từ khóa tìm kiếm trên YouTube...";
       analyzeBtn.classList.add("hidden");
-      primaryBtn.textContent = "🔍 Tìm YouTube";
+      if (actionsWrap) actionsWrap.classList.add("single-col");
+      if (primaryIco) primaryIco.innerHTML = `<use href="#ico-search"/>`;
+      if (primaryText) primaryText.textContent = "Tìm YouTube";
     } else {
       input.placeholder = "Nhập từ khóa tìm kiếm trên TikTok...";
       analyzeBtn.classList.add("hidden");
-      primaryBtn.textContent = "🔍 Tìm TikTok";
+      if (actionsWrap) actionsWrap.classList.add("single-col");
+      if (primaryIco) primaryIco.innerHTML = `<use href="#ico-search"/>`;
+      if (primaryText) primaryText.textContent = "Tìm TikTok";
     }
   }
 
@@ -476,8 +499,9 @@
       toast("Vui lòng nhập liên kết cần phân tích.", "err");
       return;
     }
-    $("analyzeBtn").disabled = true;
-    $("analyzeBtn").textContent = "⏳ Đang phân tích...";
+    const btn = $("analyzeBtn");
+    btn.disabled = true;
+    btn.innerHTML = `<span>Đang phân tích...</span>`;
     try {
       const meta = await api("/api/preview/meta", {
         method: "POST",
@@ -488,8 +512,8 @@
     } catch (err) {
       toast(err.message, "err");
     } finally {
-      $("analyzeBtn").disabled = false;
-      $("analyzeBtn").textContent = "🔍 Phân tích";
+      btn.disabled = false;
+      btn.innerHTML = `${iconSvg("search")}<span>Phân tích</span>`;
     }
   }
 
@@ -498,7 +522,21 @@
     state.selectedImages = new Set(meta.images || []);
 
     $("linkPreviewCard").classList.remove("hidden");
-    $("previewThumb").src = meta.thumbnail || "";
+    const thumbEl = $("previewThumb");
+    const fallbackEl = $("previewThumbFallback");
+    if (meta.thumbnail) {
+      thumbEl.src = meta.thumbnail;
+      thumbEl.classList.remove("hidden");
+      if (fallbackEl) fallbackEl.classList.add("hidden");
+      thumbEl.onerror = () => {
+        thumbEl.classList.add("hidden");
+        if (fallbackEl) fallbackEl.classList.remove("hidden");
+      };
+    } else {
+      thumbEl.removeAttribute("src");
+      thumbEl.classList.add("hidden");
+      if (fallbackEl) fallbackEl.classList.remove("hidden");
+    }
     $("previewPlatform").textContent = meta.platform || "Web";
     if (meta.duration_text) {
       $("previewDuration").textContent = meta.duration_text;
@@ -572,7 +610,7 @@
       grid.innerHTML = `<div class="empty-state"><div class="spinner" style="margin:0 auto 10px"></div><p>Đang tìm kiếm...</p></div>`;
     } else {
       loadMoreBtn.disabled = true;
-      loadMoreBtn.textContent = "⏳ Đang tải thêm...";
+      loadMoreBtn.textContent = "Đang tải thêm...";
     }
 
     try {
@@ -584,22 +622,22 @@
 
       if (page === 1) grid.innerHTML = "";
       if (!res.items.length && page === 1) {
-        grid.innerHTML = `<div class="empty-state"><p>Không tìm thấy kết quả phù hợp.</p></div>`;
+        grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1"><p>Không tìm thấy kết quả phù hợp.</p></div>`;
       } else {
         res.items.forEach((item) => {
           const card = document.createElement("div");
           card.className = "search-card";
           card.innerHTML = `
             <div class="search-thumb">
-              ${item.thumbnail_url ? `<img src="${escapeHtml(item.thumbnail_url)}" alt="" loading="lazy" />` : ""}
+              ${item.thumbnail_url ? `<img src="${escapeHtml(item.thumbnail_url)}" alt="" loading="lazy" />` : iconSvg("video", "xl")}
               ${item.duration_text ? `<span class="duration-badge">${escapeHtml(item.duration_text)}</span>` : ""}
             </div>
             <div class="search-body">
               <div class="search-title" title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</div>
               <div class="muted small-text">${escapeHtml(item.author)}</div>
               <div class="search-actions">
-                <button class="btn btn-secondary small js-sr-preview">▶ Xem</button>
-                <button class="btn btn-primary small js-sr-dl">⬇ Tải</button>
+                <button type="button" class="btn btn-secondary small js-sr-preview">${iconSvg("play", "xs")}<span>Xem</span></button>
+                <button type="button" class="btn btn-primary small js-sr-dl">${iconSvg("download", "xs")}<span>Tải</span></button>
               </div>
             </div>`;
           card.querySelector(".js-sr-preview").addEventListener("click", () => {
@@ -707,8 +745,9 @@
           );
           if (blobInfo.via === "proxy") usedProxy = true;
           savedBlobs.push(blobInfo);
-          // Automatically save each completed file straight to the user's computer!
-          saveBlobToDisk(blobInfo.blobUrl, blobInfo.filename);
+          if (state.autoBrowserDownload) {
+            saveBlobToDisk(blobInfo.blobUrl, blobInfo.filename);
+          }
         }
 
         const routeNote = usedProxy ? "Qua proxy Vercel" : "Trực tiếp CDN • 0 MB Vercel";
@@ -732,11 +771,17 @@
           progress: 100,
           speed: "",
           eta: "",
-          status_line: `Đã tải xong & lưu về máy (${savedBlobs.length} tệp • ${routeNote})`,
+          status_line: state.autoBrowserDownload
+            ? `Đã tải xong & lưu về máy (${savedBlobs.length} tệp • ${routeNote})`
+            : `Đã sẵn sàng lưu (${savedBlobs.length} tệp • ${routeNote})`,
           saved_blobs: savedBlobs,
           direct_items: res.items,
+          silentToast: true,
         });
-        toast(`Đã lưu về máy: ${res.title}`, "ok");
+        toast(
+          state.autoBrowserDownload ? `Đã lưu về máy: ${res.title}` : `Đã tải xong: ${res.title}`,
+          "ok"
+        );
       } catch (err) {
         const isAbort = err && err.name === "AbortError";
         upsertTask({
@@ -813,7 +858,9 @@
       task.status === "COMPLETED" &&
       (!prev || prev.status !== "COMPLETED")
     ) {
-      toast(`Đã tải xong: ${task.title}`, "ok");
+      if (!task.silentToast) {
+        toast(`Đã tải xong: ${task.title}`, "ok");
+      }
       loadLibrary();
       if (state.autoBrowserDownload && task.files && task.files.length && !state.autoDownloadedIds.has(task.task_id)) {
         state.autoDownloadedIds.add(task.task_id);
@@ -876,8 +923,8 @@
                   eta: etaSec > 0 ? `${Math.ceil(etaSec)}s` : "",
                   status_line:
                     totalSize > 0
-                      ? `⚡ Trực tiếp CDN${fileTag}: ${formatBytes(loaded)} / ${formatBytes(totalSize)} (${pct.toFixed(0)}%)`
-                      : `⚡ Trực tiếp CDN${fileTag}: ${formatBytes(loaded)}...`,
+                      ? `Trực tiếp CDN${fileTag}: ${formatBytes(loaded)} / ${formatBytes(totalSize)} (${pct.toFixed(0)}%)`
+                      : `Trực tiếp CDN${fileTag}: ${formatBytes(loaded)}...`,
                 });
               }
             }
@@ -957,8 +1004,8 @@
         eta: etaSec > 0 ? `${Math.ceil(etaSec)}s` : "",
         status_line:
           totalSize > 0
-            ? `☁️ Qua proxy${fileTag}: ${formatBytes(offset)} / ${formatBytes(totalSize)} (${pct.toFixed(0)}%)`
-            : `☁️ Qua proxy${fileTag}: ${formatBytes(offset)}...`,
+            ? `Qua proxy${fileTag}: ${formatBytes(offset)} / ${formatBytes(totalSize)} (${pct.toFixed(0)}%)`
+            : `Qua proxy${fileTag}: ${formatBytes(offset)}...`,
       });
 
       const isComplete = resp.headers.get("X-Complete") === "1" || buf.byteLength === 0;
@@ -996,7 +1043,7 @@
     if (!list.length) {
       container.innerHTML = `
         <div class="empty-state">
-          <div class="empty-icon">📥</div>
+          <div class="empty-icon">${iconSvg("inbox", "xl")}</div>
           <p>Chưa có tác vụ tải nào. Dán liên kết ở trên để bắt đầu!</p>
         </div>`;
       return;
@@ -1020,7 +1067,7 @@
           .map(
             (b, i) => `
             <a class="btn btn-primary small" href="${escapeHtml(b.blobUrl)}" download="${escapeHtml(b.filename)}">
-              ⬇ Lưu lại vào máy (${formatBytes(b.sizeBytes)}${t.saved_blobs.length > 1 ? ` #${i + 1}` : ""})
+              ${iconSvg("download")}<span>Lưu lại vào máy (${formatBytes(b.sizeBytes)}${t.saved_blobs.length > 1 ? ` #${i + 1}` : ""})</span>
             </a>`
           )
           .join("");
@@ -1031,7 +1078,7 @@
             .map(
               (d) => `
             <a class="btn btn-primary small" href="${escapeHtml(d.url)}" target="_blank" rel="noopener noreferrer" download="${escapeHtml(d.filename)}">
-              ⬇ Tải về máy (${escapeHtml(d.quality || d.ext.toUpperCase())})
+              ${iconSvg("download")}<span>Tải về máy (${escapeHtml(d.quality || d.ext.toUpperCase())})</span>
             </a>`
             )
             .join("");
@@ -1042,10 +1089,10 @@
             .map(
               (f) => `
             <a class="btn btn-primary small" href="/api/library/${encodeURIComponent(f.id)}/download" download>
-              ⬇ Tải về máy (${formatBytes(f.size_bytes)})
+              ${iconSvg("download")}<span>Tải về máy (${formatBytes(f.size_bytes)})</span>
             </a>
-            <button class="btn btn-secondary small js-play-file" data-fid="${escapeHtml(f.id)}" data-kind="${escapeHtml(f.kind)}" data-name="${escapeHtml(f.name)}">
-              ▶ Phát ngay
+            <button type="button" class="btn btn-secondary small js-play-file" data-fid="${escapeHtml(f.id)}" data-kind="${escapeHtml(f.kind)}" data-name="${escapeHtml(f.name)}">
+              ${iconSvg("play", "xs")}<span>Phát ngay</span>
             </button>`
             )
             .join("");
@@ -1057,20 +1104,20 @@
         return `
           <div class="task-card">
             <div class="task-top">
-              <div>
+              <div style="min-width:0">
                 <div class="task-title">${escapeHtml(t.title || t.url)}</div>
                 <div class="task-meta">
                   <span class="pill ${pillClass}">${statusLabel}</span>
                   <span>${escapeHtml(t.platform)}</span>
                   <span>• ${escapeHtml(t.quality_label)}</span>
-                  ${t.speed ? `<span>• ⚡ ${escapeHtml(t.speed)}</span>` : ""}
-                  ${t.eta ? `<span>• ⏱ ${escapeHtml(t.eta)}</span>` : ""}
+                  ${t.speed ? `<span>• ${escapeHtml(t.speed)}</span>` : ""}
+                  ${t.eta ? `<span>• còn ${escapeHtml(t.eta)}</span>` : ""}
                 </div>
               </div>
               <div>
                 ${
                   isRunning
-                    ? `<button class="btn btn-danger small js-cancel-task" data-tid="${escapeHtml(t.task_id)}">✕ Hủy</button>`
+                    ? `<button type="button" class="btn btn-danger small js-cancel-task" data-tid="${escapeHtml(t.task_id)}">${iconSvg("close", "xs")}<span>Hủy</span></button>`
                     : ""
                 }
               </div>
@@ -1081,7 +1128,7 @@
             <div class="muted small-text">${escapeHtml(t.error || t.status_line)}</div>
             ${
               isPrivateErr
-                ? `<div class="task-files"><button class="btn btn-secondary small js-open-safe-helper">🛡️ Dùng công cụ tải an toàn (không dùng Cookie)</button></div>`
+                ? `<div class="task-files"><button type="button" class="btn btn-secondary small js-open-safe-helper">${iconSvg("shield")}<span>Dùng công cụ tải an toàn (không dùng Cookie)</span></button></div>`
                 : ""
             }
             ${fileButtons ? `<div class="task-files">${fileButtons}</div>` : ""}
@@ -1278,7 +1325,9 @@
       else if (x.kind === "IMAGE") iCount++;
     });
 
-    $("libraryNavLabel").textContent = "Lịch sử đã tải";
+    $("libraryNavLabel").textContent = "Lịch sử";
+    const navIco = $("libraryNavIco");
+    if (navIco) navIco.innerHTML = `<use href="#ico-history"/>`;
     $("libraryPageTitle").textContent = "Lịch sử đã tải";
     $("refreshLibraryBtn").classList.add("hidden");
     $("clearAllHistoryBtn").classList.toggle("hidden", allItems.length === 0);
@@ -1299,7 +1348,7 @@
     if (!filtered.length) {
       grid.innerHTML = `
         <div class="empty-state" style="grid-column:1/-1">
-          <div class="empty-icon">🕘</div>
+          <div class="empty-icon">${iconSvg("history", "xl")}</div>
           <p>${allItems.length ? "Không có mục lịch sử nào khớp bộ lọc." : "Chưa có lịch sử tải xuống. Tệp bạn tải sẽ được ghi lại tại đây."}</p>
         </div>`;
       return;
@@ -1307,13 +1356,10 @@
 
     grid.innerHTML = filtered
       .map((item) => {
+        const fallbackIco = item.kind === "VIDEO" ? "video" : item.kind === "AUDIO" ? "music" : "image";
         const iconHtml = item.thumbnail
           ? `<img src="${escapeHtml(item.thumbnail)}" alt="" loading="lazy" />`
-          : item.kind === "VIDEO"
-          ? "🎬"
-          : item.kind === "AUDIO"
-          ? "🎵"
-          : "🖼️";
+          : iconSvg(fallbackIco, "lg");
         const metaParts = [
           escapeHtml(item.platform || "Web"),
           item.quality ? escapeHtml(item.quality) : "",
@@ -1331,9 +1377,9 @@
               </div>
             </div>
             <div class="lib-actions">
-              <button class="btn btn-secondary small js-hist-preview" data-url="${escapeHtml(item.url)}" data-kind="${escapeHtml(item.kind)}">▶ Xem</button>
-              <button class="btn btn-primary small js-hist-redl" data-url="${escapeHtml(item.url)}" data-kind="${escapeHtml(item.kind)}">⬇ Tải lại</button>
-              <button class="btn btn-danger small js-hist-del" data-hid="${escapeHtml(item.id)}" style="flex:0" title="Xóa khỏi lịch sử">🗑️</button>
+              <button type="button" class="btn btn-secondary small js-hist-preview" data-url="${escapeHtml(item.url)}" data-kind="${escapeHtml(item.kind)}">${iconSvg("play", "xs")}<span>Xem</span></button>
+              <button type="button" class="btn btn-primary small js-hist-redl" data-url="${escapeHtml(item.url)}" data-kind="${escapeHtml(item.kind)}">${iconSvg("download", "xs")}<span>Tải lại</span></button>
+              <button type="button" class="btn btn-danger small btn-icon-only js-hist-del" data-hid="${escapeHtml(item.id)}" aria-label="Xóa khỏi lịch sử" title="Xóa khỏi lịch sử">${iconSvg("trash", "sm")}</button>
             </div>
           </div>`;
       })
@@ -1382,7 +1428,7 @@
       if (!data.items.length) {
         grid.innerHTML = `
           <div class="empty-state" style="grid-column:1/-1">
-            <div class="empty-icon">📂</div>
+            <div class="empty-icon">${iconSvg("library", "xl")}</div>
             <p>Thư viện trống hoặc không có tệp khớp bộ lọc.</p>
           </div>`;
         return;
@@ -1393,9 +1439,7 @@
           const iconHtml =
             item.kind === "IMAGE"
               ? `<img src="/api/library/${encodeURIComponent(item.id)}/stream" alt="" loading="lazy" />`
-              : item.kind === "VIDEO"
-              ? "🎬"
-              : "🎵";
+              : iconSvg(item.kind === "VIDEO" ? "video" : "music", "lg");
           return `
             <div class="lib-card">
               <div class="lib-head">
@@ -1406,11 +1450,11 @@
                 </div>
               </div>
               <div class="lib-actions">
-                <button class="btn btn-secondary small js-lib-play" data-fid="${escapeHtml(item.id)}" data-kind="${escapeHtml(item.kind)}" data-name="${escapeHtml(item.name)}">
-                  ${item.kind === "IMAGE" ? "👁️ Xem" : "▶ Phát"}
+                <button type="button" class="btn btn-secondary small js-lib-play" data-fid="${escapeHtml(item.id)}" data-kind="${escapeHtml(item.kind)}" data-name="${escapeHtml(item.name)}">
+                  ${iconSvg("play", "xs")}<span>${item.kind === "IMAGE" ? "Xem" : "Phát"}</span>
                 </button>
-                <a class="btn btn-primary small" href="/api/library/${encodeURIComponent(item.id)}/download" download>⬇ Tải</a>
-                <button class="btn btn-danger small js-lib-del" data-fid="${escapeHtml(item.id)}" style="flex:0">🗑️</button>
+                <a class="btn btn-primary small" href="/api/library/${encodeURIComponent(item.id)}/download" download>${iconSvg("download", "xs")}<span>Tải</span></a>
+                <button type="button" class="btn btn-danger small btn-icon-only js-lib-del" data-fid="${escapeHtml(item.id)}" aria-label="Xóa tệp">${iconSvg("trash", "sm")}</button>
               </div>
             </div>`;
         })
@@ -1450,9 +1494,14 @@
         : `v${info.app_version.split("-")[0]}`;
       $("setAppVer").textContent = info.app_version + (state.serverlessMode ? " (Serverless)" : "");
       $("setYtdlpVer").textContent = info.yt_dlp_version;
-      $("setFfmpeg").textContent = info.ffmpeg_available ? "✅ Sẵn sàng" : "⚠️ Không có (Serverless)";
-      $("setAria2c").textContent = info.aria2c_available ? "✅ Sẵn sàng" : "⚠️ Không có (Serverless)";
-      $("setMaxConc").textContent = state.serverlessMode ? "Tải trực tiếp" : `${info.max_concurrent} luồng`;
+      $("setFfmpeg").textContent = info.ffmpeg_available ? "Sẵn sàng" : "Không khả dụng (Serverless)";
+      $("setAria2c").textContent = info.aria2c_available ? "Sẵn sàng" : "Không khả dụng (Serverless)";
+      $("setMaxConc").textContent = state.serverlessMode ? "Tải trực tiếp CDN" : `${info.max_concurrent} luồng`;
+
+      // Hide Docker/server-only controls when running on Vercel Serverless
+      $("serverOnlyToggles").classList.toggle("hidden", state.serverlessMode);
+      $("updateYtdlpWrap").classList.toggle("hidden", state.serverlessMode);
+      $("cookieManagerCard").classList.toggle("hidden", state.serverlessMode);
 
       $("sidebarEngineStatus").innerHTML = state.serverlessMode
         ? `<span class="dot dot-ok"></span><span>Vercel Serverless</span>`
@@ -1503,10 +1552,10 @@
       btn.addEventListener("click", () => switchTab(btn.dataset.tab));
     });
 
-    // Theme toggles
-    $("themeToggleBtn").addEventListener("click", () => {
-      applyTheme(state.theme === "dark" ? "light" : "dark");
-    });
+    // Theme toggles (Desktop sidebar, Mobile top bar, Settings switch)
+    const toggleTheme = () => applyTheme(state.theme === "dark" ? "light" : "dark");
+    $("themeToggleBtn").addEventListener("click", toggleTheme);
+    if ($("mobileThemeBtn")) $("mobileThemeBtn").addEventListener("click", toggleTheme);
     $("settingsDarkModeCheck").addEventListener("change", (e) => {
       applyTheme(e.target.checked ? "dark" : "light");
     });
@@ -1593,12 +1642,17 @@
       }
     });
 
-    // Tasks clear
+    // Tasks clear (revokes Blob URLs to free RAM and avoids extra API calls on Serverless)
     $("clearFinishedBtn").addEventListener("click", async () => {
       try {
-        await api("/api/downloads/finished", { method: "DELETE" });
+        if (!state.serverlessMode) {
+          await api("/api/downloads/finished", { method: "DELETE" });
+        }
         for (const [id, t] of state.tasks.entries()) {
           if (["COMPLETED", "FAILED", "CANCELLED"].includes(t.status)) {
+            (t.saved_blobs || []).forEach((b) => {
+              if (b && b.blobUrl) URL.revokeObjectURL(b.blobUrl);
+            });
             state.tasks.delete(id);
           }
         }
@@ -1647,7 +1701,7 @@
       const btn = $("updateYtdlpBtn");
       const msgEl = $("updateYtdlpMsg");
       btn.disabled = true;
-      btn.textContent = "⏳ Đang cập nhật yt-dlp...";
+      btn.innerHTML = `<span>Đang cập nhật yt-dlp...</span>`;
       msgEl.classList.add("hidden");
       try {
         const res = await api("/api/engine/update", { method: "POST" });
@@ -1659,7 +1713,7 @@
         toast(err.message, "err");
       } finally {
         btn.disabled = false;
-        btn.textContent = "⬆ Cập nhật yt-dlp mới nhất";
+        btn.innerHTML = `${iconSvg("upload")}<span>Cập nhật yt-dlp mới nhất</span>`;
       }
     });
 
