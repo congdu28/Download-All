@@ -30,6 +30,8 @@ object AppPreferences {
     private const val KEY_CUSTOM_URI = "custom_tree_uri"
     private const val KEY_CUSTOM_LABEL = "custom_display_path"
     private const val KEY_THEME_MODE = "theme_mode"
+    private const val KEY_INCLUDE_DEVICE_AUDIO = "include_device_audio"
+    private const val KEY_LAST_CORE_AUTO_UPDATE_MS = "last_core_auto_update_ms"
 
     private val _themeMode = MutableStateFlow(AppThemeMode.SYSTEM)
     val themeMode: StateFlow<AppThemeMode> = _themeMode.asStateFlow()
@@ -88,6 +90,30 @@ object AppPreferences {
             customTreeUri = treeUri,
             customDisplayPath = displayPath
         )
+    }
+
+    fun isIncludeDeviceAudioEnabled(context: Context): Boolean {
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_INCLUDE_DEVICE_AUDIO, false)
+    }
+
+    fun setIncludeDeviceAudioEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_INCLUDE_DEVICE_AUDIO, enabled)
+            .apply()
+    }
+
+    fun getLastCoreAutoUpdateMs(context: Context): Long {
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getLong(KEY_LAST_CORE_AUTO_UPDATE_MS, 0L)
+    }
+
+    fun setLastCoreAutoUpdateMs(context: Context, timestampMs: Long) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putLong(KEY_LAST_CORE_AUTO_UPDATE_MS, timestampMs)
+            .apply()
     }
 
     private fun formatTreeUriPath(treeUri: Uri): String = runCatching {

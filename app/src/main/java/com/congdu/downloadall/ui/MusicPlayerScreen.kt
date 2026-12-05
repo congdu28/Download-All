@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PlayArrow
@@ -40,6 +41,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -66,6 +69,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -467,35 +471,12 @@ fun FullMusicPlayerOverlay(
     }
 
     if (showTimerDialog) {
-        val options = listOf(0 to "Tắt hẹn giờ", 10 to "10 phút", 15 to "15 phút", 30 to "30 phút", 60 to "60 phút")
-        AlertDialog(
-            onDismissRequest = { showTimerDialog = false },
-            title = { Text("Hẹn giờ tắt nhạc", fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    options.forEach { (mins, label) ->
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable {
-                                    MusicPlayerController.setSleepTimerMinutes(context, mins)
-                                    showTimerDialog = false
-                                },
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-                        ) {
-                            Text(
-                                text = label,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-                    }
-                }
+        SleepTimerPickerDialog(
+            onSetMinutes = { mins ->
+                MusicPlayerController.setSleepTimerMinutes(context, mins)
+                showTimerDialog = false
             },
-            confirmButton = {
-                TextButton(onClick = { showTimerDialog = false }) { Text("Đóng") }
-            }
+            onDismiss = { showTimerDialog = false }
         )
     }
 
@@ -950,9 +931,290 @@ private fun formatMillis(ms: Int): String {
 }
 
 private fun formatSeconds(secTotal: Long): String {
-    val min = secTotal / 60
-    val sec = secTotal % 60
-    return "%02d:%02d".format(min, sec)
+    val safe = secTotal.coerceAtLeast(0L)
+    val hours = safe / 3600L
+    val min = (safe % 3600L) / 60L
+    val sec = safe % 60L
+    return if (hours > 0L) {
+        "%d:%02d:%02d".format(hours, min, sec)
+    } else {
+        "%02d:%02d".format(min, sec)
+    }
+}
+
+private fun formatMinutesLabel(minutes: Int): String {
+    val h = minutes / 60
+    val m = minutes % 60
+    return when {
+        h > 0 && m > 0 -> "${h}g ${m}p"
+        h > 0 -> "$h giờ"
+        else -> "$minutes phút"
+    }
+}
+
+@Composable
+private fun SleepTimerPickerDialog(
+    onSetMinutes: (Int) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val activeRemainingSec by MusicPlayerController.sleepTimerRemainingSec.collectAsStateWithLifecycle()
+    val initialMins = remember {
+        if (activeRemainingSec > 0L) ((activeRemainingSec + 59L) / 60L).toInt().coerceIn(1, 480) else 30
+    }
+    var minutes by remember { mutableIntStateOf(initialMins) }
+    var textInput by remember { mutableStateOf(initialMins.toString()) }
+
+    val updateMinutes: (Int) -> Unit = { raw ->
+        val clamped = raw.coerceIn(1, 480)
+        minutes = clamped
+        textInput = clamped.toString()
+    }
+
+    val presetRows = remember {
+        listOf(
+            listOf(10, 15, 30),
+            listOf(45, 60, 90)
+        )
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp),
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 6.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(24.dp))
+                    .padding(horizontal = 20.dp, vertical = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                // Header
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = "Hẹn giờ tắt nhạc",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Tùy chỉnh số phút bất kỳ (1 – 480 phút)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                // Active countdown banner when a timer is running
+                if (activeRemainingSec > 0L) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        color = BrandEmerald.copy(alpha = 0.14f)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Đang chạy • còn ${formatSeconds(activeRemainingSec)}",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = BrandEmerald
+                            )
+                            Text(
+                                text = "Tắt ngay",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { onSetMinutes(0) }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+
+                // Fine-tune Stepper (-5 | -1 | Hero Readout | +1 | +5)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TimerStepButton(label = "−5", onClick = { updateMinutes(minutes - 5) })
+                    TimerStepButton(label = "−1", onClick = { updateMinutes(minutes - 1) })
+                    Surface(
+                        modifier = Modifier.width(106.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        color = BrandEmerald.copy(alpha = 0.14f)
+                    ) {
+                        Text(
+                            text = formatMinutesLabel(minutes),
+                            color = BrandEmerald,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp)
+                        )
+                    }
+                    TimerStepButton(label = "+1", onClick = { updateMinutes(minutes + 1) })
+                    TimerStepButton(label = "+5", onClick = { updateMinutes(minutes + 5) })
+                }
+
+                // Smooth Slider (1..120 min) + Direct Numeric Input for any custom value up to 480 min
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Slider(
+                        value = minutes.coerceIn(1, 120).toFloat(),
+                        onValueChange = { updateMinutes(it.roundToInt()) },
+                        valueRange = 1f..120f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = BrandEmerald,
+                            activeTrackColor = BrandEmerald,
+                            inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant
+                        )
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Nhập số phút:",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        OutlinedTextField(
+                            value = textInput,
+                            onValueChange = { raw ->
+                                val digits = raw.filter { it.isDigit() }.take(3)
+                                textInput = digits
+                                digits.toIntOrNull()?.let { parsed ->
+                                    if (parsed in 1..480) {
+                                        minutes = parsed
+                                    }
+                                }
+                            },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            placeholder = { Text("1–480", style = MaterialTheme.typography.bodySmall) },
+                            suffix = { Text("phút", style = MaterialTheme.typography.labelSmall) },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = BrandEmerald,
+                                unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
+                            ),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                // Quick 2x3 Preset Grid
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    presetRows.forEach { row ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            row.forEach { preset ->
+                                val isSelected = minutes == preset
+                                Surface(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(36.dp)
+                                        .clip(RoundedCornerShape(11.dp))
+                                        .border(
+                                            width = if (isSelected) 1.5.dp else 1.dp,
+                                            color = if (isSelected) BrandEmerald else MaterialTheme.colorScheme.outlineVariant,
+                                            shape = RoundedCornerShape(11.dp)
+                                        )
+                                        .clickable { updateMinutes(preset) },
+                                    color = if (isSelected) BrandEmerald.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceContainerLow
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = "${preset}p",
+                                            fontSize = 12.sp,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (isSelected) BrandEmerald else MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Bottom Action Row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text("Hủy", fontWeight = FontWeight.SemiBold)
+                    }
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable {
+                                val finalMins = textInput.toIntOrNull()?.coerceIn(1, 480) ?: minutes
+                                onSetMinutes(finalMins)
+                            },
+                        color = BrandEmerald
+                    ) {
+                        Text(
+                            text = "Đặt ${formatMinutesLabel(textInput.toIntOrNull()?.coerceIn(1, 480) ?: minutes)}",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TimerStepButton(
+    label: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .size(38.dp)
+            .clip(CircleShape)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+            .clickable(onClick = onClick),
+        color = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                text = label,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+    }
 }
 
 @Composable

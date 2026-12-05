@@ -1,7 +1,9 @@
 package com.congdu.downloadall.ui
 
+import android.Manifest
 import android.content.Intent
 import android.graphics.Bitmap
+import android.os.Build
 import android.text.format.Formatter
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -184,6 +186,12 @@ fun MainScreen(
     val isInSystemPip by PipVideoBridge.isInSystemPip.collectAsStateWithLifecycle()
 
     var libraryItems by remember { mutableStateOf<List<DownloadedMediaItem>>(emptyList()) }
+    var includeDeviceAudio by remember {
+        mutableStateOf(
+            AppPreferences.isIncludeDeviceAudioEnabled(context) &&
+                MediaExporter.hasDeviceAudioPermission(context)
+        )
+    }
     var itemPendingDelete by remember { mutableStateOf<DownloadedMediaItem?>(null) }
     var activePlayerSession by remember { mutableStateOf<Pair<List<DownloadedMediaItem>, Int>?>(null) }
     var showFullMusicPlayer by remember { mutableStateOf(false) }
@@ -200,6 +208,34 @@ fun MainScreen(
     var isDownloadingApk by remember { mutableStateOf(false) }
     var apkDownloadProgress by remember { mutableFloatStateOf(0f) }
 
+    // Audio storage permission launcher for loading existing music on device
+    val audioPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            AppPreferences.setIncludeDeviceAudioEnabled(context, true)
+            includeDeviceAudio = true
+            scope.launch {
+                val loaded = withContext(Dispatchers.IO) {
+                    MediaExporter.loadDownloadedItems(context, includeDeviceAudio = true)
+                }
+                libraryItems = loaded
+                val devCount = loaded.count { it.isFromDevice }
+                Toast.makeText(
+                    context,
+                    if (devCount > 0) "Đã nạp thêm $devCount bài nhạc có sẵn trong máy" else "Không tìm thấy thêm bài nhạc nào trong máy",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        } else {
+            Toast.makeText(
+                context,
+                "Cần cấp quyền truy cập Âm thanh để nạp nhạc có sẵn trong máy",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
     // SAF Folder picker launcher
     val folderPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
@@ -212,7 +248,9 @@ fun MainScreen(
             storageSettings = AppPreferences.setCustomFolder(context, treeUri)
             Toast.makeText(context, "Đã chọn: ${storageSettings.customDisplayPath}", Toast.LENGTH_SHORT).show()
             scope.launch {
-                libraryItems = withContext(Dispatchers.IO) { MediaExporter.loadDownloadedItems(context) }
+                libraryItems = withContext(Dispatchers.IO) {
+                    MediaExporter.loadDownloadedItems(context, includeDeviceAudio = includeDeviceAudio)
+                }
             }
         }
     }
@@ -259,10 +297,10 @@ fun MainScreen(
         isLoadingPreview = false
     }
 
-    LaunchedEffect(selectedTab, libraryRefreshSignal) {
+    LaunchedEffect(selectedTab, libraryRefreshSignal, includeDeviceAudio) {
         if (selectedTab == 1 || libraryRefreshSignal > 0L) {
             libraryItems = withContext(Dispatchers.IO) {
-                MediaExporter.loadDownloadedItems(context)
+                MediaExporter.loadDownloadedItems(context, includeDeviceAudio = includeDeviceAudio)
             }
         }
     }
@@ -647,10 +685,10 @@ fun MainScreen(
                             onPlayLatestDownloaded = {
                                 scope.launch {
                                     val fresh = withContext(Dispatchers.IO) {
-                                        MediaExporter.loadDownloadedItems(context)
+                                        MediaExporter.loadDownloadedItems(context, includeDeviceAudio = includeDeviceAudio)
                                     }
                                     libraryItems = fresh
-                                    val newest = fresh.firstOrNull()
+                                    val newest = fresh.firstOrNull { !it.isFromDevice } ?: fresh.firstOrNull()
                                     if (newest != null) {
                                         openInAppPlayer(newest, fresh)
                                     } else {
@@ -667,10 +705,45 @@ fun MainScreen(
                         1 -> RedesignedLibraryTab(
                             items = libraryItems,
                             storageSettings = storageSettings,
+                            includeDeviceAudio = includeDeviceAudio,
+                            onToggleDeviceAudio = {
+                                if (includeDeviceAudio) {
+                                    AppPreferences.setIncludeDeviceAudioEnabled(context, false)
+                                    includeDeviceAudio = false
+                                    scope.launch {
+                                        libraryItems = withContext(Dispatchers.IO) {
+                                            MediaExporter.loadDownloadedItems(context, includeDeviceAudio = false)
+                                        }
+                                    }
+                                    Toast.makeText(context, "Đã ẩn nhạc có sẵn trong máy", Toast.LENGTH_SHORT).show()
+                                } else if (MediaExporter.hasDeviceAudioPermission(context)) {
+                                    AppPreferences.setIncludeDeviceAudioEnabled(context, true)
+                                    includeDeviceAudio = true
+                                    scope.launch {
+                                        val loaded = withContext(Dispatchers.IO) {
+                                            MediaExporter.loadDownloadedItems(context, includeDeviceAudio = true)
+                                        }
+                                        libraryItems = loaded
+                                        val devCount = loaded.count { it.isFromDevice }
+                                        Toast.makeText(
+                                            context,
+                                            if (devCount > 0) "Đã nạp thêm $devCount bài nhạc có sẵn trong máy" else "Không tìm thấy thêm bài nhạc nào trong máy",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                } else {
+                                    val perm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                        Manifest.permission.READ_MEDIA_AUDIO
+                                    } else {
+                                        Manifest.permission.READ_EXTERNAL_STORAGE
+                                    }
+                                    audioPermissionLauncher.launch(perm)
+                                }
+                            },
                             onRefresh = {
                                 scope.launch {
                                     libraryItems = withContext(Dispatchers.IO) {
-                                        MediaExporter.loadDownloadedItems(context)
+                                        MediaExporter.loadDownloadedItems(context, includeDeviceAudio = includeDeviceAudio)
                                     }
                                 }
                             },

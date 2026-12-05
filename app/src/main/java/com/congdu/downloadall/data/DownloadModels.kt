@@ -101,5 +101,6 @@ data class DownloadedMediaItem(
     val dateAddedSeconds: Long,
     val kind: SavedMediaKind,
     val mimeType: String,
-    val durationMs: Long = 0L
+    val durationMs: Long = 0L,
+    val isFromDevice: Boolean = false
 )

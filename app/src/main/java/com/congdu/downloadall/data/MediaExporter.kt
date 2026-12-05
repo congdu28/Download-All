@@ -1,8 +1,10 @@
 package com.congdu.downloadall.data
 
+import android.Manifest
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
+import android.content.pm.PackageManager
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
@@ -10,6 +12,7 @@ import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.webkit.MimeTypeMap
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import java.io.File
 
@@ -177,7 +180,19 @@ object MediaExporter {
         }
     }
 
-    fun loadDownloadedItems(context: Context): List<DownloadedMediaItem> {
+    fun hasDeviceAudioPermission(context: Context): Boolean {
+        val perm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_AUDIO
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+        return ContextCompat.checkSelfPermission(context, perm) == PackageManager.PERMISSION_GRANTED
+    }
+
+    fun loadDownloadedItems(
+        context: Context,
+        includeDeviceAudio: Boolean = AppPreferences.isIncludeDeviceAudioEnabled(context)
+    ): List<DownloadedMediaItem> {
         val items = mutableListOf<DownloadedMediaItem>()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             // New primary location: Download/Download All/{Videos, Musics, Images}
@@ -200,9 +215,69 @@ object MediaExporter {
             items += queryCustomTree(context, storage.customTreeUri)
         }
 
+        if (includeDeviceAudio && hasDeviceAudioPermission(context)) {
+            items += queryDeviceAudioItems(context)
+        }
+
         return items
             .distinctBy { "${it.displayName}_${it.sizeBytes}" }
             .sortedByDescending { it.dateAddedSeconds }
+    }
+
+    private fun queryDeviceAudioItems(context: Context): List<DownloadedMediaItem> {
+        val result = mutableListOf<DownloadedMediaItem>()
+        val collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        val projection = arrayOf(
+            MediaStore.Audio.Media._ID,
+            MediaStore.Audio.Media.DISPLAY_NAME,
+            MediaStore.Audio.Media.SIZE,
+            MediaStore.Audio.Media.DATE_ADDED,
+            MediaStore.Audio.Media.MIME_TYPE,
+            MediaStore.Audio.Media.DURATION
+        )
+        // Include real music tracks and audio files >= 15s & >= 64 KB (excludes tiny system notification tones)
+        val selection = "(${MediaStore.Audio.Media.IS_MUSIC} != 0 OR ${MediaStore.Audio.Media.DURATION} >= 15000) AND ${MediaStore.Audio.Media.SIZE} >= 65536"
+        val sortOrder = "${MediaStore.Audio.Media.DATE_ADDED} DESC"
+
+        runCatching {
+            context.contentResolver.query(
+                collection,
+                projection,
+                selection,
+                null,
+                sortOrder
+            )?.use { cursor ->
+                val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+                val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
+                val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE)
+                val dateCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
+                val mimeCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.MIME_TYPE)
+                val durCol = cursor.getColumnIndex(MediaStore.Audio.Media.DURATION)
+
+                while (cursor.moveToNext()) {
+                    val id = cursor.getLong(idCol)
+                    val name = cursor.getString(nameCol) ?: "Audio"
+                    val size = cursor.getLong(sizeCol)
+                    if (size <= 0L) continue
+                    val mime = cursor.getString(mimeCol).orEmpty()
+                    val durationMs = if (durCol >= 0) cursor.getLong(durCol).coerceAtLeast(0L) else 0L
+                    val uri = ContentUris.withAppendedId(collection, id)
+                    result.add(
+                        DownloadedMediaItem(
+                            uri = uri,
+                            displayName = name,
+                            sizeBytes = size,
+                            dateAddedSeconds = cursor.getLong(dateCol),
+                            kind = SavedMediaKind.AUDIO,
+                            mimeType = mime.ifBlank { "audio/*" },
+                            durationMs = durationMs,
+                            isFromDevice = true
+                        )
+                    )
+                }
+            }
+        }
+        return result
     }
 
     private fun queryDownloadsCollectionQ(context: Context): List<DownloadedMediaItem> {

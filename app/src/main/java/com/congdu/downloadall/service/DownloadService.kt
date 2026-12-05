@@ -15,6 +15,7 @@ import androidx.core.app.ServiceCompat
 import com.congdu.downloadall.DownloadAllApp
 import com.congdu.downloadall.MainActivity
 import com.congdu.downloadall.data.AndroidMediaMuxer
+import com.congdu.downloadall.data.AppPreferences
 import com.congdu.downloadall.data.AudioFormat
 import com.congdu.downloadall.data.CookieStorage
 import com.congdu.downloadall.data.DownloadRequestConfig
@@ -182,12 +183,12 @@ class DownloadService : Service() {
                         }.getOrDefault(false)
 
                         if (!handledByDirect && !isCancelledFlag.get()) {
-                            runYtDlpDownload(config, stagingDir, reportProgress)
+                            runYtDlpDownloadWithAutoCoreUpdate(config, stagingDir, reportProgress)
                         }
                     }
 
                     else -> {
-                        runYtDlpDownload(config, stagingDir, reportProgress)
+                        runYtDlpDownloadWithAutoCoreUpdate(config, stagingDir, reportProgress)
                     }
                 }
 
@@ -247,6 +248,77 @@ class DownloadService : Service() {
                 stopSelf()
             }
         }
+    }
+
+    /**
+     * Runs yt-dlp download; if it fails (and wasn't cancelled or offline), automatically updates
+     * the yt-dlp core to the latest Stable release (throttled by a 15-min cooldown) and retries once
+     * whenever a newer core version is installed.
+     */
+    private fun runYtDlpDownloadWithAutoCoreUpdate(
+        config: DownloadRequestConfig,
+        stagingDir: File,
+        reportProgress: (Float, Long, String) -> Unit
+    ) {
+        try {
+            runYtDlpDownload(config, stagingDir, reportProgress)
+        } catch (firstError: Throwable) {
+            if (isCancelledFlag.get() || !shouldAutoUpdateCoreForError(firstError)) {
+                throw firstError
+            }
+
+            val now = System.currentTimeMillis()
+            val lastAttempt = AppPreferences.getLastCoreAutoUpdateMs(applicationContext)
+            if (now - lastAttempt < CORE_AUTO_UPDATE_COOLDOWN_MS) {
+                throw firstError
+            }
+            AppPreferences.setLastCoreAutoUpdateMs(applicationContext, now)
+
+            reportProgress(-1f, -1L, "Tải gặp lỗi — đang tự động cập nhật lõi tải mới ổn định nhất...")
+
+            val updateOutcome = runCatching {
+                val status = YoutubeDL.getInstance().updateYoutubeDL(
+                    applicationContext,
+                    YoutubeDL.UpdateChannel._STABLE
+                )
+                val ver = runCatching {
+                    YoutubeDL.getInstance().version(applicationContext)
+                }.getOrNull()
+                if (!ver.isNullOrBlank()) {
+                    DownloadAllApp.updateVersion(ver)
+                }
+                Pair(status, ver)
+            }.getOrNull()
+
+            if (isCancelledFlag.get()) return
+
+            val updatedToNewVersion = updateOutcome?.first == YoutubeDL.UpdateStatus.DONE
+            if (!updatedToNewVersion) {
+                throw firstError
+            }
+
+            val verLabel = updateOutcome?.second?.takeIf { it.isNotBlank() }?.let { " (v$it)" } ?: ""
+            stagingDir.listFiles()?.forEach { it.deleteRecursively() }
+            reportProgress(-1f, -1L, "Đã cập nhật lõi tải ổn định$verLabel — đang tự động thử tải lại...")
+            runYtDlpDownload(config, stagingDir, reportProgress)
+        }
+    }
+
+    private fun shouldAutoUpdateCoreForError(error: Throwable): Boolean {
+        val msg = error.message.orEmpty().lowercase()
+        // Skip core update for pure offline/DNS/login-cookie issues where updating yt-dlp won't help
+        val skipKeywords = listOf(
+            "unable to resolve host",
+            "no address associated with hostname",
+            "network is unreachable",
+            "failed to connect",
+            "connection timed out",
+            "login required",
+            "authentication",
+            "cancelled",
+            "canceled"
+        )
+        return skipKeywords.none { msg.contains(it) }
     }
 
     private fun runYtDlpDownload(
@@ -589,6 +661,7 @@ class DownloadService : Service() {
         private const val PROCESS_ID = "download_all_active_job"
         private const val NOTIF_PROGRESS_ID = 1001
         private const val NOTIF_RESULT_ID = 1002
+        private const val CORE_AUTO_UPDATE_COOLDOWN_MS = 15L * 60L * 1000L
 
         const val ACTION_START = "com.congdu.downloadall.action.START"
         const val ACTION_CANCEL = "com.congdu.downloadall.action.CANCEL"

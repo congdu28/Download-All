@@ -76,14 +76,8 @@ jobs:
             - **`DownloadAll-${{ steps.release_tag.outputs.tag }}-arm64-v8a.apk`** *(Khuyên dùng)*: Nhẹ, tối ưu cho hầu hết điện thoại Android hiện đại (64-bit).
             - **`DownloadAll-${{ steps.release_tag.outputs.tag }}-armeabi-v7a.apk`**: Dành cho điện thoại Android đời cũ (32-bit).
 
-            ### Tối ưu hiệu năng & giảm nhiệt độ điện thoại ở ${{ steps.release_tag.outputs.tag }}
-            - **Loại bỏ tình trạng nóng máy khi phát nhạc & tải tệp:**
-              - Tách riêng luồng tiến độ phát nhạc (`positionMs`) và hẹn giờ tắt khỏi root `MainScreen`; tự động ngắt hoàn toàn polling khi chạy nền hoặc tắt màn hình (0 lần đánh thức CPU).
-              - Thay thế hiệu ứng `.blur(32.dp)` GPU thời gian thực bằng ảnh nền làm mờ sẵn nhẹ (<1ms/bài) và ghi nhớ `ImageBitmap` trên toàn bộ giao diện (giảm mạnh tải GPU).
-              - Dừng chữ chạy (`basicMarquee`) và tạm tắt DSP (`BassBoost` / `LoudnessEnhancer`) khi tạm dừng phát; không ghi đè `playbackParams` ở tốc độ mặc định `1.0x`.
-              - Tiết lưu cập nhật tiến độ `yt-dlp` về UI (250ms) và cô lập vùng vẽ lại nút/thẻ trạng thái tải xuống.
-            - **Mượt hơn khi xem video, tìm kiếm & cuộn Thư viện:**
-              - Chỉ polling thanh tua video khi bảng điều khiển đang hiện (0 recomposition khi xem toàn màn hình hoặc PiP).
-              - Giới hạn tối đa 2 luồng giải mã `MediaMetadataRetriever` song song cho Thư viện và bổ sung bộ nhớ đệm LRU 6 MB (giới hạn 4 luồng tải ảnh) cho tìm kiếm/chọn ảnh.
-              - Loại bỏ nạp trùng tệp font Google Sans Bold vào RAM.
+            ### Tính năng mới ở ${{ steps.release_tag.outputs.tag }}
+            - **Tự động cập nhật lõi tải ổn định khi gặp lỗi:** Khi quá trình tải gặp sự cố do nền tảng thay đổi thuật toán, ứng dụng sẽ tự động cập nhật lõi `yt-dlp` bản Ổn định mới nhất và thử tải lại ngay mà không cần vào Cài đặt cập nhật thủ công.
+            - **Hẹn giờ tắt nhạc tùy chỉnh linh hoạt (1 – 480 phút):** Nhập trực tiếp số phút mong muốn, kéo thanh trượt, tinh chỉnh `±1` / `±5` phút hoặc chọn nhanh các mốc `10p` – `90p`, hỗ trợ hiển thị đếm ngược theo giờ/phút/giây.
+            - **Nạp thêm nhạc có sẵn trên điện thoại ngay trong mục Đã tải:** Nút **`+ Nhạc máy`** cho phép quét và phát liền mạch các bài nhạc có sẵn trên máy ngay trong trình phát nhạc của ứng dụng (tự loại trùng và bảo vệ tệp ngoài khỏi xóa nhầm).
           files: release-apks/*.apk

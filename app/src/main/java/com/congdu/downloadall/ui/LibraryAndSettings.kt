@@ -107,6 +107,8 @@ import java.util.Locale
 fun RedesignedLibraryTab(
     items: List<DownloadedMediaItem>,
     storageSettings: StorageSettings,
+    includeDeviceAudio: Boolean,
+    onToggleDeviceAudio: () -> Unit,
     onRefresh: () -> Unit,
     onOpenItem: (DownloadedMediaItem) -> Unit,
     onOpenExternal: (DownloadedMediaItem) -> Unit,
@@ -121,6 +123,7 @@ fun RedesignedLibraryTab(
     val videoCount = remember(items) { items.count { it.kind == SavedMediaKind.VIDEO } }
     val audioCount = remember(items) { items.count { it.kind == SavedMediaKind.AUDIO } }
     val imageCount = remember(items) { items.count { it.kind == SavedMediaKind.IMAGE } }
+    val deviceAudioCount = remember(items) { items.count { it.isFromDevice } }
 
     val filteredItems = remember(items, selectedFilter, searchQuery) {
         items.filter { item ->
@@ -174,21 +177,61 @@ fun RedesignedLibraryTab(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            Surface(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
-                    .clickable(onClick = onRefresh),
-                color = MaterialTheme.colorScheme.surface
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Default.Refresh,
-                        contentDescription = "Làm mới",
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(18.dp)
-                    )
+                Surface(
+                    modifier = Modifier
+                        .height(36.dp)
+                        .clip(CircleShape)
+                        .border(
+                            width = 1.dp,
+                            color = if (includeDeviceAudio) BrandPink else MaterialTheme.colorScheme.outlineVariant,
+                            shape = CircleShape
+                        )
+                        .clickable(onClick = onToggleDeviceAudio),
+                    color = if (includeDeviceAudio) BrandPink.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surface
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = AppVectorIcons.Music,
+                            contentDescription = null,
+                            tint = if (includeDeviceAudio) BrandPink else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = if (includeDeviceAudio) {
+                                if (deviceAudioCount > 0) "Nhạc máy ($deviceAudioCount)" else "Nhạc máy ✓"
+                            } else {
+                                "+ Nhạc máy"
+                            },
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (includeDeviceAudio) BrandPink else MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+                Surface(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                        .clickable(onClick = onRefresh),
+                    color = MaterialTheme.colorScheme.surface
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = "Làm mới",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
         }
@@ -468,6 +511,20 @@ private fun LibraryMediaCard(
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
+                    if (item.isFromDevice) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = BrandViolet.copy(alpha = 0.18f)
+                        ) {
+                            Text(
+                                text = "Trong máy",
+                                color = BrandViolet,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
                     if (!qualityTag.isNullOrBlank()) {
                         Surface(
                             shape = RoundedCornerShape(6.dp),
@@ -536,17 +593,19 @@ private fun LibraryMediaCard(
                             onOpenExternal()
                         }
                     )
-                    HorizontalDivider()
-                    DropdownMenuItem(
-                        text = { Text("Xóa tệp", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold) },
-                        leadingIcon = {
-                            Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-                        },
-                        onClick = {
-                            showMenu = false
-                            onDelete()
-                        }
-                    )
+                    if (!item.isFromDevice) {
+                        HorizontalDivider()
+                        DropdownMenuItem(
+                            text = { Text("Xóa tệp", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold) },
+                            leadingIcon = {
+                                Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                            },
+                            onClick = {
+                                showMenu = false
+                                onDelete()
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -843,7 +902,7 @@ fun RedesignedSettingsTab(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Cập nhật nhanh bộ trích xuất khi YouTube / TikTok / Facebook thay đổi thuật toán mà không cần cài lại app.",
+                        text = "Ứng dụng sẽ tự động cập nhật lõi tải bản Ổn định mới nhất nếu quá trình tải gặp lỗi. Bạn cũng có thể cập nhật thủ công tại đây:",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
