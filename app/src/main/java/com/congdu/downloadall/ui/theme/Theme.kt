@@ -16,7 +16,8 @@ val GoogleSansFontFamily = FontFamily(
     Font(R.font.google_sans_regular, FontWeight.Normal),
     Font(R.font.google_sans_medium, FontWeight.Medium),
     Font(R.font.google_sans_semibold, FontWeight.SemiBold),
-    Font(R.font.google_sans_bold, FontWeight.Bold)
+    Font(R.font.google_sans_bold, FontWeight.Bold),
+    Font(R.font.google_sans_bold, FontWeight.ExtraBold)
 )
 
 private val DefaultTypography = Typography()
