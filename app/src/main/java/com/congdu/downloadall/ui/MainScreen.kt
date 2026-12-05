@@ -1093,7 +1093,7 @@ private fun DownloadTab(
                             color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f)
                         ) {
                             Text(
-                                text = detectedPlatform.label,
+                                text = detectedPlatform.displayName,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary,
