@@ -76,7 +76,14 @@ jobs:
             - **`DownloadAll-${{ steps.release_tag.outputs.tag }}-arm64-v8a.apk`** *(Khuyên dùng)*: Nhẹ, tối ưu cho hầu hết điện thoại Android hiện đại (64-bit).
             - **`DownloadAll-${{ steps.release_tag.outputs.tag }}-armeabi-v7a.apk`**: Dành cho điện thoại Android đời cũ (32-bit).
 
-            ### Cải thiện trải nghiệm ở ${{ steps.release_tag.outputs.tag }}
-            - **Quay lại danh sách tìm kiếm tức thì:** Giữ nguyên kết quả tìm kiếm đã tải (kể cả các trang đã bấm *Tải thêm*) sau khi bạn chọn bài hoặc xem trước — bấm thanh **"← Quay lại kết quả tìm kiếm"**, nút **"← Chọn bài khác"** ngay trong hộp xem trước, hoặc vuốt/bấm **Back** điện thoại để chọn bài khác mà không cần tìm lại.
-            - **Ghi chú rõ ràng cho cụm 6 logo nền tảng:** Thêm dòng tiêu đề *"Tải tệp bất kỳ từ 1.000+ website, ứng dụng..."* phía trên 6 biểu tượng (kèm nhãn nhận diện nền tảng tự động khi dán link) để tránh gây nhầm lẫn là nút tìm kiếm.
+            ### Bảo mật, chống dịch ngược & tối ưu toàn diện ở ${{ steps.release_tag.outputs.tag }}
+            - **Ẩn hoàn toàn thông tin kho lưu trữ (GitHub):** Loại bỏ mọi chữ liên quan trên giao diện và mã hóa XOR tọa độ máy chủ cập nhật trong mã biên dịch DEX.
+            - **Bảo mật hệ thống & dữ liệu người dùng:**
+              - Tắt `allowBackup` và `usesCleartextTraffic` (bắt buộc HTTPS qua `network_security_config`).
+              - Thu hẹp quyền `FileProvider` chỉ mở đúng thư mục tải và thư mục cập nhật.
+              - Siết chặt `WebView` đăng nhập Cookie (tắt `file://`, `content://`, mixed content, ép HTTPS; lưu `cookies.txt` quyền chủ sở hữu `0600` và ghi đè 0 trước khi xóa).
+              - Xác thực **chữ ký số SHA-256** cho cả ứng dụng lúc chạy lẫn tệp APK cập nhật trước khi mở trình cài đặt.
+              - Chặn chèn tham số độc hại qua intent chia sẻ ngoài (`isSafeWebUrl`).
+            - **Chống dịch ngược (Anti-Reverse-Engineering):** Bật làm rối R8 mạnh (`-repackageclasses`, `-overloadaggressively`, `-optimizationpasses 5`), ẩn tên tệp nguồn gốc, lược bỏ toàn bộ `Log.*` và tắt `WebView` debugging ở bản phát hành.
+            - **Tối ưu RAM & bộ nhớ:** Giới hạn bộ nhớ đệm thumbnail theo dung lượng (12 MB) kèm tự động thu nhỏ khung hình video 4K tránh tràn RAM, tự dọn rác thư mục tạm quá hạn.
           files: release-apks/*.apk

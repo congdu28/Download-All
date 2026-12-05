@@ -23,6 +23,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.congdu.downloadall.data.AppPreferences
 import com.congdu.downloadall.data.AppThemeMode
+import com.congdu.downloadall.security.AppSecurity
 import com.congdu.downloadall.ui.MainScreen
 import com.congdu.downloadall.ui.theme.DownloadAllTheme
 
@@ -42,6 +43,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (!AppSecurity.verifyRuntimeIntegrity(this)) {
+            finishAndRemoveTask()
+            return
+        }
         enableEdgeToEdge()
         requestNeededPermissions()
         handleIncomingIntent(intent)
@@ -150,7 +155,7 @@ class MainActivity : ComponentActivity() {
         if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
             val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
             val extracted = extractFirstUrl(sharedText)
-            if (extracted.isNotBlank()) {
+            if (AppSecurity.isSafeWebUrl(extracted)) {
                 sharedEventState.value = SharedLinkEvent(
                     url = extracted,
                     fromExternalShare = true

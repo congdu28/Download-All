@@ -182,13 +182,21 @@ fun CookieLoginOverlay(
                                 javaScriptEnabled = true
                                 domStorageEnabled = true
                                 databaseEnabled = true
+                                allowFileAccess = false
+                                allowContentAccess = false
+                                @Suppress("DEPRECATION")
+                                allowFileAccessFromFileURLs = false
+                                @Suppress("DEPRECATION")
+                                allowUniversalAccessFromFileURLs = false
+                                @Suppress("DEPRECATION")
+                                saveFormData = false
                                 loadWithOverviewMode = true
                                 useWideViewPort = true
                                 builtInZoomControls = true
                                 displayZoomControls = false
-                                javaScriptCanOpenWindowsAutomatically = true
+                                javaScriptCanOpenWindowsAutomatically = false
                                 setSupportMultipleWindows(false)
-                                mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                                mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                                 cacheMode = WebSettings.LOAD_DEFAULT
                                 userAgentString = MOBILE_CHROME_UA
                             }
@@ -198,13 +206,10 @@ fun CookieLoginOverlay(
                                     view: WebView?,
                                     request: WebResourceRequest?
                                 ): Boolean {
-                                    val uri = request?.url ?: return false
+                                    val uri = request?.url ?: return true
                                     val scheme = uri.scheme?.lowercase().orEmpty()
-                                    // Keep HTTP/HTTPS inside WebView; block fb://, intent://, instagram:// deep links
-                                    if (scheme == "http" || scheme == "https") {
-                                        return false
-                                    }
-                                    return true
+                                    // Strictly allow HTTPS inside login WebView; block http://, file://, content://, intent://, fb://
+                                    return scheme != "https"
                                 }
 
                                 override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {

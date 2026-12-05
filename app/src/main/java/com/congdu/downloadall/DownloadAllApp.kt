@@ -5,7 +5,9 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.util.Log
+import android.webkit.WebView
 import com.yausername.youtubedl_android.YoutubeDL
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -27,9 +29,35 @@ class DownloadAllApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        if (!BuildConfig.DEBUG) {
+            runCatching { WebView.setWebContentsDebuggingEnabled(false) }
+        }
         com.congdu.downloadall.data.AppPreferences.init(this)
         createNotificationChannels()
+        cleanupStaleTempFilesAsync()
         initEngineAsync(applicationContext)
+    }
+
+    private fun cleanupStaleTempFilesAsync() {
+        appScope.launch {
+            runCatching {
+                val now = System.currentTimeMillis()
+                // Prune orphaned staging jobs older than 2 hours
+                val stagingRoot = getExternalFilesDir("staging") ?: File(cacheDir, "staging")
+                stagingRoot.listFiles()?.forEach { dir ->
+                    if (now - dir.lastModified() > 2 * 60 * 60 * 1000L) {
+                        dir.deleteRecursively()
+                    }
+                }
+                // Prune old downloaded update APKs older than 24 hours
+                val updatesRoot = getExternalFilesDir("updates") ?: File(cacheDir, "updates")
+                updatesRoot.listFiles()?.forEach { f ->
+                    if (now - f.lastModified() > 24 * 60 * 60 * 1000L) {
+                        f.delete()
+                    }
+                }
+            }
+        }
     }
 
     private fun createNotificationChannels() {

@@ -3,6 +3,7 @@ package com.congdu.downloadall.data
 import android.content.Context
 import com.congdu.downloadall.DownloadAllApp
 import com.congdu.downloadall.EngineState
+import com.congdu.downloadall.security.AppSecurity
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.Dispatchers
@@ -31,6 +32,9 @@ object StreamPreviewResolver {
         preferAudio: Boolean
     ): Result<ResolvedPreviewStream> = withContext(Dispatchers.IO) {
         val url = rawUrl.trim()
+        if (!AppSecurity.isSafeWebUrl(url)) {
+            return@withContext Result.failure(IllegalArgumentException("Liên kết không hợp lệ"))
+        }
         val lower = url.lowercase()
         val pathLower = lower.substringBefore("?")
 

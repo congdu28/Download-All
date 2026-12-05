@@ -12,8 +12,8 @@ android {
         applicationId = "com.congdu.downloadall"
         minSdk = 26
         targetSdk = 35
-        versionCode = 21
-        versionName = "2.5.1"
+        versionCode = 22
+        versionName = "2.6.0"
 
         resourceConfigurations += listOf("vi", "en")
 
@@ -76,6 +76,10 @@ android {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
             excludes += "/META-INF/*.kotlin_module"
+            excludes += "/META-INF/*.version"
+            excludes += "/META-INF/CHANGES"
+            excludes += "/META-INF/README*"
+            excludes += "/META-INF/LICENSE*"
             excludes += "DebugProbesKt.bin"
         }
     }

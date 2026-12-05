@@ -71,6 +71,8 @@ object CookieStorage {
      * (used by ImageDownloader when fetching Instagram/Threads/Facebook/X pages).
      */
     fun getCookieHeaderForUrl(context: Context, targetUrl: String): String? = runCatching {
+        // NEVER send private session cookies over unencrypted HTTP!
+        if (!targetUrl.lowercase().startsWith("https://")) return null
         val file = getCookiesFile(context)
         if (!file.exists()) return null
         val host = URI(targetUrl).host?.lowercase() ?: return null
@@ -157,13 +159,26 @@ object CookieStorage {
                 existingMap.values.forEach { appendLine(it) }
             }
             file.writeText(content)
+            runCatching {
+                file.setReadable(false, false)
+                file.setWritable(false, false)
+                file.setReadable(true, true)
+                file.setWritable(true, true)
+            }
         }
 
         addedCount
     }.getOrDefault(0)
 
     fun clearCookies(context: Context) {
-        runCatching { getCookiesFile(context).delete() }
+        runCatching {
+            val file = getCookiesFile(context)
+            if (file.exists()) {
+                val len = file.length().toInt().coerceIn(0, 64 * 1024)
+                if (len > 0) file.writeBytes(ByteArray(len))
+                file.delete()
+            }
+        }
         runCatching {
             val cm = CookieManager.getInstance()
             cm.removeAllCookies(null)

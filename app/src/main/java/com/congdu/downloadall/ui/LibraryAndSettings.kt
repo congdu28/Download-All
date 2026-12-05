@@ -785,7 +785,7 @@ fun RedesignedSettingsTab(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Tự động kiểm tra và tải trực tiếp APK mới nhất từ GitHub Releases.",
+                        text = "Tự động kiểm tra và tải trực tiếp bản cài đặt mới nhất từ máy chủ phát hành.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -869,7 +869,7 @@ fun RedesignedSettingsTab(
                                         }.getOrElse { err ->
                                             val msg = err.message.orEmpty()
                                             if (msg.contains("403") || msg.contains("failed to update", ignoreCase = true)) {
-                                                "GitHub đang giới hạn tốc độ tạm thời trên mạng này. Hãy thử lại sau ít phút hoặc chuyển sang 4G/5G."
+                                                "Máy chủ cập nhật đang giới hạn tốc độ tạm thời trên mạng này. Hãy thử lại sau ít phút hoặc chuyển sang 4G/5G."
                                             } else {
                                                 "Lỗi cập nhật: $msg"
                                             }
@@ -903,7 +903,7 @@ fun RedesignedSettingsTab(
                                         }.getOrElse { err ->
                                             val msg = err.message.orEmpty()
                                             if (msg.contains("403") || msg.contains("failed to update", ignoreCase = true)) {
-                                                "GitHub đang giới hạn tốc độ tạm thời trên mạng này. Hãy thử lại sau ít phút hoặc chuyển sang 4G/5G."
+                                                "Máy chủ cập nhật đang giới hạn tốc độ tạm thời trên mạng này. Hãy thử lại sau ít phút hoặc chuyển sang 4G/5G."
                                             } else {
                                                 "Lỗi cập nhật: $msg"
                                             }

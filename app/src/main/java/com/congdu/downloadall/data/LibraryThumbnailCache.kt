@@ -22,8 +22,18 @@ data class MediaTechInfo(
  */
 object LibraryThumbnailCache {
 
-    private val cache = LruCache<String, Bitmap>(48)
-    private val techInfoCache = LruCache<String, MediaTechInfo>(120)
+    // Byte-aware LRU cache capped at 12 MB (prevents OOM even with 4K video frames!)
+    private val cache = object : LruCache<String, Bitmap>(12 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int {
+            return (value.allocationByteCount / 1024).coerceAtLeast(1)
+        }
+    }
+    private val techInfoCache = LruCache<String, MediaTechInfo>(160)
+
+    fun evict(uriString: String) {
+        cache.remove(uriString)
+        techInfoCache.remove(uriString)
+    }
 
     fun cleanTrackTitle(displayName: String): String {
         return displayName
@@ -179,7 +189,22 @@ object LibraryThumbnailCache {
         val retriever = MediaMetadataRetriever()
         try {
             retriever.setDataSource(context, item.uri)
-            retriever.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                retriever.getScaledFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 240, 240)
+            } else {
+                val frame = retriever.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                if (frame != null && (frame.width > 240 || frame.height > 240)) {
+                    val ratio = minOf(240f / frame.width, 240f / frame.height)
+                    val scaled = Bitmap.createScaledBitmap(
+                        frame,
+                        (frame.width * ratio).toInt().coerceAtLeast(1),
+                        (frame.height * ratio).toInt().coerceAtLeast(1),
+                        true
+                    )
+                    if (scaled !== frame) frame.recycle()
+                    scaled
+                } else frame
+            }
         } finally {
             runCatching { retriever.release() }
         }

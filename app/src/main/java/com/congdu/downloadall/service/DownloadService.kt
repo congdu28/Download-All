@@ -24,6 +24,7 @@ import com.congdu.downloadall.data.MediaExporter
 import com.congdu.downloadall.data.MediaType
 import com.congdu.downloadall.data.TikTokDownloader
 import com.congdu.downloadall.data.VideoQuality
+import com.congdu.downloadall.security.AppSecurity
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.CoroutineScope
@@ -84,7 +85,7 @@ class DownloadService : Service() {
                     )
                 )
 
-                if (url.isEmpty()) {
+                if (!AppSecurity.isSafeWebUrl(url)) {
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf()
                     return START_NOT_STICKY

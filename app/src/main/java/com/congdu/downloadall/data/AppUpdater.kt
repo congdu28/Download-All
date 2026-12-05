@@ -7,6 +7,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.congdu.downloadall.BuildConfig
+import com.congdu.downloadall.security.AppSecurity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -18,8 +19,7 @@ data class AppReleaseInfo(
     val versionName: String,
     val apkName: String,
     val apkDownloadUrl: String,
-    val apkSizeBytes: Long,
-    val htmlUrl: String
+    val apkSizeBytes: Long
 )
 
 sealed interface AppUpdateResult {
@@ -35,16 +35,9 @@ enum class ApkInstallOutcome {
 
 object AppUpdater {
 
-    private const val REPO_BASE = "https://github.com/congdu28/Download-All"
-    private const val LATEST_RELEASE_WEB = "$REPO_BASE/releases/latest"
-
-    /**
-     * Checks latest GitHub Release via public web redirect (`github.com/.../releases/latest`)
-     * instead of `api.github.com`, avoiding GitHub's strict 60 req/hr unauthenticated HTTP 403 rate limit!
-     */
     suspend fun checkForUpdate(): AppUpdateResult = withContext(Dispatchers.IO) {
         try {
-            val conn = (URL(LATEST_RELEASE_WEB).openConnection() as HttpURLConnection).apply {
+            val conn = (URL(AppSecurity.latestReleaseUrl()).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 instanceFollowRedirects = false
                 connectTimeout = 10_000
@@ -61,7 +54,7 @@ object AppUpdater {
             }
 
             val tagName = location.substringAfterLast("/tag/").substringBefore("?").trim()
-            if (tagName.isBlank() || tagName.contains("/")) {
+            if (tagName.isBlank() || tagName.contains("/") || tagName.contains("..")) {
                 return@withContext AppUpdateResult.Error("Chưa có phiên bản phát hành mới")
             }
 
@@ -73,11 +66,10 @@ object AppUpdater {
             val preferredAbi = Build.SUPPORTED_ABIS.firstOrNull { it == "arm64-v8a" || it == "armeabi-v7a" }
                 ?: "arm64-v8a"
 
-            // Fetch expanded assets HTML (also not subject to REST API rate limit) to locate exact APK asset
             val assetInfo = findApkFromExpandedAssets(tagName, preferredAbi)
                 ?: Pair(
                     "DownloadAll-$tagName-$preferredAbi.apk",
-                    "$REPO_BASE/releases/download/$tagName/DownloadAll-$tagName-$preferredAbi.apk"
+                    "${AppSecurity.releaseHost()}${AppSecurity.downloadSegment()}$tagName/DownloadAll-$tagName-$preferredAbi.apk"
                 )
 
             val apkSize = probeFileSize(assetInfo.second)
@@ -88,17 +80,16 @@ object AppUpdater {
                     versionName = remoteVersion,
                     apkName = assetInfo.first,
                     apkDownloadUrl = assetInfo.second,
-                    apkSizeBytes = apkSize,
-                    htmlUrl = location
+                    apkSizeBytes = apkSize
                 )
             )
         } catch (e: Exception) {
-            AppUpdateResult.Error(e.message ?: "Lỗi kết nối mạng khi kiểm tra cập nhật")
+            AppUpdateResult.Error("Không thể kết nối máy chủ cập nhật. Vui lòng thử lại sau.")
         }
     }
 
     private fun findApkFromExpandedAssets(tagName: String, preferredAbi: String): Pair<String, String>? = runCatching {
-        val url = "$REPO_BASE/releases/expanded_assets/$tagName"
+        val url = AppSecurity.expandedAssetsUrl(tagName)
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             instanceFollowRedirects = true
             connectTimeout = 10_000
@@ -112,7 +103,8 @@ object AppUpdater {
         val html = conn.inputStream.bufferedReader().use { it.readText() }
         conn.disconnect()
 
-        val regex = Regex("""/congdu28/Download-All/releases/download/[^"']+\.apk""")
+        val dlPrefix = Regex.escape(AppSecurity.downloadSegment())
+        val regex = Regex("""$dlPrefix[^"'\s]+\.apk""")
         val paths = regex.findAll(html).map { it.value }.distinct().toList()
         if (paths.isEmpty()) return null
 
@@ -120,12 +112,12 @@ object AppUpdater {
             ?: paths.firstOrNull { it.contains("universal", ignoreCase = true) }
             ?: paths.first()
 
-        val name = matchedPath.substringAfterLast("/")
-        Pair(name, "https://github.com$matchedPath")
+        val name = matchedPath.substringAfterLast("/").replace(Regex("""[^a-zA-Z0-9._-]"""), "_")
+        Pair(name, "${AppSecurity.releaseHost()}$matchedPath")
     }.getOrNull()
 
     private fun probeFileSize(url: String): Long = runCatching {
-        val conn = openWithRedirects(url, method = "HEAD")
+        val conn = openHttpsWithRedirects(url, method = "HEAD")
         val len = conn.contentLengthLong
         conn.disconnect()
         if (len > 0L) len else 0L
@@ -155,13 +147,16 @@ object AppUpdater {
             val updatesDir = (context.getExternalFilesDir("updates") ?: File(context.cacheDir, "updates"))
                 .apply { mkdirs() }
             updatesDir.listFiles()?.forEach { it.delete() }
-            val apkFile = File(updatesDir, release.apkName)
 
-            val conn = openWithRedirects(release.apkDownloadUrl, method = "GET")
+            // Prevent path traversal via sanitized filename
+            val safeFileName = File(release.apkName).name.replace(Regex("""[^a-zA-Z0-9._-]"""), "_")
+            val apkFile = File(updatesDir, safeFileName)
+
+            val conn = openHttpsWithRedirects(release.apkDownloadUrl, method = "GET")
             if (conn.responseCode !in 200..299) {
                 val code = conn.responseCode
                 conn.disconnect()
-                return@withContext Result.failure(IllegalStateException("Tải APK thất bại (HTTP $code)"))
+                return@withContext Result.failure(IllegalStateException("Tải bản cập nhật thất bại (HTTP $code)"))
             }
 
             val totalBytes = conn.contentLengthLong.takeIf { it > 0L } ?: release.apkSizeBytes
@@ -180,6 +175,14 @@ object AppUpdater {
                 }
             }
             conn.disconnect()
+
+            // Verify cryptographic signing certificate before installing!
+            if (!AppSecurity.verifyDownloadedApkSignature(context, apkFile)) {
+                apkFile.delete()
+                return@withContext Result.failure(
+                    SecurityException("Chữ ký số tệp cập nhật không hợp lệ — đã hủy cài đặt để bảo vệ thiết bị.")
+                )
+            }
 
             withContext(Dispatchers.Main) {
                 val apkUri = FileProvider.getUriForFile(
@@ -200,9 +203,12 @@ object AppUpdater {
         }
     }
 
-    private fun openWithRedirects(startUrl: String, method: String, maxRedirects: Int = 5): HttpURLConnection {
+    private fun openHttpsWithRedirects(startUrl: String, method: String, maxRedirects: Int = 5): HttpURLConnection {
         var currentUrl = startUrl
         repeat(maxRedirects) {
+            if (!currentUrl.lowercase().startsWith("https://")) {
+                throw SecurityException("Chỉ cho phép kết nối HTTPS bảo mật khi tải bản cập nhật")
+            }
             val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
                 requestMethod = method
                 instanceFollowRedirects = false
@@ -215,14 +221,14 @@ object AppUpdater {
                 val location = conn.getHeaderField("Location")
                 conn.disconnect()
                 if (location.isNullOrBlank()) {
-                    throw IllegalStateException("Redirect thiếu Location header")
+                    throw IllegalStateException("Chuyển hướng không hợp lệ")
                 }
                 currentUrl = URL(URL(currentUrl), location).toString()
             } else {
                 return conn
             }
         }
-        throw IllegalStateException("Quá nhiều lần chuyển hướng khi tải APK")
+        throw IllegalStateException("Quá nhiều lần chuyển hướng khi tải bản cập nhật")
     }
 
     private fun isNewerVersion(remote: String, local: String): Boolean {

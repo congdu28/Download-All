@@ -124,6 +124,7 @@ import com.congdu.downloadall.data.CookieStorage
 import com.congdu.downloadall.data.DownloadRequestConfig
 import com.congdu.downloadall.data.DownloadTaskState
 import com.congdu.downloadall.data.DownloadedMediaItem
+import com.congdu.downloadall.data.LibraryThumbnailCache
 import com.congdu.downloadall.data.LinkPreviewFetcher
 import com.congdu.downloadall.data.LinkPreviewInfo
 import com.congdu.downloadall.data.MediaExporter
@@ -193,7 +194,7 @@ fun MainScreen(
     var savedCookieDomains by remember { mutableStateOf(CookieStorage.getSavedDomains(context)) }
     var activeCookiePlatform by remember { mutableStateOf<CookiePlatform?>(null) }
 
-    // App update state (from GitHub Releases)
+    // App update state
     var availableRelease by remember { mutableStateOf<AppReleaseInfo?>(null) }
     var showStartupUpdateDialog by remember { mutableStateOf(false) }
     var isCheckingAppUpdate by remember { mutableStateOf(false) }
@@ -296,6 +297,7 @@ fun MainScreen(
                                 MediaExporter.deleteItem(context, target)
                             }
                             if (deleted) {
+                                LibraryThumbnailCache.evict(target.uri.toString())
                                 libraryItems = libraryItems.filterNot { it.uri == target.uri }
                                 Toast.makeText(context, "Đã xóa tệp", Toast.LENGTH_SHORT).show()
                             } else {
@@ -714,7 +716,7 @@ fun MainScreen(
                             apkDownloadProgress = apkDownloadProgress,
                             onCheckAppUpdate = {
                                 isCheckingAppUpdate = true
-                                appUpdateMessage = "Đang kiểm tra GitHub Releases..."
+                                appUpdateMessage = "Đang kiểm tra phiên bản mới..."
                                 scope.launch {
                                     when (val res = AppUpdater.checkForUpdate()) {
                                         is AppUpdateResult.UpdateAvailable -> {
