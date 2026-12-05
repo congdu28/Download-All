@@ -122,8 +122,8 @@
     await loadEngineInfo();
     if (!state.serverlessMode) {
       connectSSE();
-      await loadLibrary();
     }
+    await loadLibrary();
   }
 
   // ─── Navigation ──────────────────────────────────────────────────────────
@@ -421,6 +421,20 @@
         }
 
         const routeNote = usedProxy ? "Qua proxy Vercel" : "Trực tiếp CDN • 0 MB Vercel";
+        const totalSavedBytes = savedBlobs.reduce((acc, b) => acc + (b.sizeBytes || 0), 0);
+        addLocalHistoryEntry({
+          id: `h_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          title: res.title || url,
+          url,
+          platform: res.platform || "Web",
+          kind: state.mediaType,
+          quality: (res.items[0] && res.items[0].quality) || "",
+          size_bytes: totalSavedBytes,
+          thumbnail: res.thumbnail || "",
+          created_at: Date.now() / 1000,
+        });
+        loadLibrary();
+
         upsertTask({
           ...baseTask,
           status: "COMPLETED",
@@ -911,9 +925,139 @@
     }
   }
 
-  // ─── Library ─────────────────────────────────────────────────────────────
+  // ─── Library & Local Download History (Vercel) ───────────────────────────
+
+  const HISTORY_STORAGE_KEY = "da_download_history";
+
+  function getLocalHistory() {
+    try {
+      const raw = localStorage.getItem(HISTORY_STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function saveLocalHistory(items) {
+    try {
+      localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(items.slice(0, 200)));
+    } catch (_) {}
+  }
+
+  function addLocalHistoryEntry(entry) {
+    const items = getLocalHistory();
+    items.unshift(entry);
+    saveLocalHistory(items);
+  }
+
+  function deleteLocalHistoryEntry(id) {
+    const items = getLocalHistory().filter((x) => x.id !== id);
+    saveLocalHistory(items);
+    loadLibrary();
+  }
+
+  function renderLocalHistory() {
+    const allItems = getLocalHistory();
+    let vCount = 0;
+    let aCount = 0;
+    let iCount = 0;
+    let totalBytes = 0;
+    allItems.forEach((x) => {
+      totalBytes += x.size_bytes || 0;
+      if (x.kind === "VIDEO") vCount++;
+      else if (x.kind === "AUDIO") aCount++;
+      else if (x.kind === "IMAGE") iCount++;
+    });
+
+    $("libraryNavLabel").textContent = "Lịch sử đã tải";
+    $("libraryPageTitle").textContent = "Lịch sử đã tải";
+    $("refreshLibraryBtn").classList.add("hidden");
+    $("clearAllHistoryBtn").classList.toggle("hidden", allItems.length === 0);
+    $("libraryCountBadge").textContent = String(allItems.length);
+    $("libraryStatsText").textContent =
+      `${vCount} Video • ${aCount} Nhạc • ${iCount} Ảnh • Tổng đã tải: ${formatBytes(totalBytes)} (lưu cục bộ trên trình duyệt)`;
+
+    const q = state.libraryQuery.trim().toLowerCase();
+    const filtered = allItems.filter((item) => {
+      if (state.libraryKind !== "ALL" && item.kind !== state.libraryKind) return false;
+      if (q && !(item.title || "").toLowerCase().includes(q) && !(item.platform || "").toLowerCase().includes(q)) {
+        return false;
+      }
+      return true;
+    });
+
+    const grid = $("libraryGrid");
+    if (!filtered.length) {
+      grid.innerHTML = `
+        <div class="empty-state" style="grid-column:1/-1">
+          <div class="empty-icon">🕘</div>
+          <p>${allItems.length ? "Không có mục lịch sử nào khớp bộ lọc." : "Chưa có lịch sử tải xuống. Tệp bạn tải sẽ được ghi lại tại đây."}</p>
+        </div>`;
+      return;
+    }
+
+    grid.innerHTML = filtered
+      .map((item) => {
+        const iconHtml = item.thumbnail
+          ? `<img src="${escapeHtml(item.thumbnail)}" alt="" loading="lazy" />`
+          : item.kind === "VIDEO"
+          ? "🎬"
+          : item.kind === "AUDIO"
+          ? "🎵"
+          : "🖼️";
+        const metaParts = [
+          escapeHtml(item.platform || "Web"),
+          item.quality ? escapeHtml(item.quality) : "",
+          item.size_bytes ? formatBytes(item.size_bytes) : "",
+          formatDate(item.created_at),
+        ].filter(Boolean);
+
+        return `
+          <div class="lib-card">
+            <div class="lib-head">
+              <div class="lib-icon">${iconHtml}</div>
+              <div style="min-width:0">
+                <div class="lib-name" title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</div>
+                <div class="muted small-text">${metaParts.join(" • ")}</div>
+              </div>
+            </div>
+            <div class="lib-actions">
+              <button class="btn btn-secondary small js-hist-preview" data-url="${escapeHtml(item.url)}" data-kind="${escapeHtml(item.kind)}">▶ Xem</button>
+              <button class="btn btn-primary small js-hist-redl" data-url="${escapeHtml(item.url)}" data-kind="${escapeHtml(item.kind)}">⬇ Tải lại</button>
+              <button class="btn btn-danger small js-hist-del" data-hid="${escapeHtml(item.id)}" style="flex:0" title="Xóa khỏi lịch sử">🗑️</button>
+            </div>
+          </div>`;
+      })
+      .join("");
+
+    grid.querySelectorAll(".js-hist-preview").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        openOnlinePreview(btn.dataset.url, btn.dataset.kind === "AUDIO");
+      });
+    });
+
+    grid.querySelectorAll(".js-hist-redl").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (btn.dataset.kind) setMediaType(btn.dataset.kind);
+        switchTab("home");
+        enqueueDownload(btn.dataset.url);
+      });
+    });
+
+    grid.querySelectorAll(".js-hist-del").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        deleteLocalHistoryEntry(btn.dataset.hid);
+        toast("Đã xóa khỏi lịch sử.", "ok");
+      });
+    });
+  }
 
   async function loadLibrary() {
+    if (state.serverlessMode) {
+      renderLocalHistory();
+      return;
+    }
     try {
       const params = new URLSearchParams({
         kind: state.libraryKind,
@@ -1174,6 +1318,12 @@
       searchTimer = setTimeout(loadLibrary, 250);
     });
     $("refreshLibraryBtn").addEventListener("click", loadLibrary);
+    $("clearAllHistoryBtn").addEventListener("click", () => {
+      if (!confirm("Bạn có chắc muốn xóa toàn bộ lịch sử đã tải trên trình duyệt này?")) return;
+      saveLocalHistory([]);
+      loadLibrary();
+      toast("Đã xóa toàn bộ lịch sử.", "ok");
+    });
 
     // Settings actions
     $("updateYtdlpBtn").addEventListener("click", async () => {
