@@ -2,10 +2,42 @@ package com.congdu.downloadall.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import com.congdu.downloadall.R
+
+val GoogleSansFontFamily = FontFamily(
+    Font(R.font.google_sans_regular, FontWeight.Normal),
+    Font(R.font.google_sans_medium, FontWeight.Medium),
+    Font(R.font.google_sans_semibold, FontWeight.SemiBold),
+    Font(R.font.google_sans_bold, FontWeight.Bold)
+)
+
+private val DefaultTypography = Typography()
+
+val DownloadAllTypography = Typography(
+    displayLarge = DefaultTypography.displayLarge.copy(fontFamily = GoogleSansFontFamily),
+    displayMedium = DefaultTypography.displayMedium.copy(fontFamily = GoogleSansFontFamily),
+    displaySmall = DefaultTypography.displaySmall.copy(fontFamily = GoogleSansFontFamily),
+    headlineLarge = DefaultTypography.headlineLarge.copy(fontFamily = GoogleSansFontFamily),
+    headlineMedium = DefaultTypography.headlineMedium.copy(fontFamily = GoogleSansFontFamily),
+    headlineSmall = DefaultTypography.headlineSmall.copy(fontFamily = GoogleSansFontFamily),
+    titleLarge = DefaultTypography.titleLarge.copy(fontFamily = GoogleSansFontFamily),
+    titleMedium = DefaultTypography.titleMedium.copy(fontFamily = GoogleSansFontFamily),
+    titleSmall = DefaultTypography.titleSmall.copy(fontFamily = GoogleSansFontFamily),
+    bodyLarge = DefaultTypography.bodyLarge.copy(fontFamily = GoogleSansFontFamily),
+    bodyMedium = DefaultTypography.bodyMedium.copy(fontFamily = GoogleSansFontFamily),
+    bodySmall = DefaultTypography.bodySmall.copy(fontFamily = GoogleSansFontFamily),
+    labelLarge = DefaultTypography.labelLarge.copy(fontFamily = GoogleSansFontFamily),
+    labelMedium = DefaultTypography.labelMedium.copy(fontFamily = GoogleSansFontFamily),
+    labelSmall = DefaultTypography.labelSmall.copy(fontFamily = GoogleSansFontFamily)
+)
 
 val BrandCyan = Color(0xFF06B6D4)
 val BrandBlue = Color(0xFF3B82F6)
@@ -76,6 +108,7 @@ fun DownloadAllTheme(
 ) {
     MaterialTheme(
         colorScheme = if (darkTheme) VibrantDarkColors else VibrantLightColors,
+        typography = DownloadAllTypography,
         content = content
     )
 }
