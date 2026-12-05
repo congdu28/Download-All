@@ -76,9 +76,7 @@ jobs:
             - **`DownloadAll-${{ steps.release_tag.outputs.tag }}-arm64-v8a.apk`** *(Khuyên dùng)*: Nhẹ, tối ưu cho hầu hết điện thoại Android hiện đại (64-bit).
             - **`DownloadAll-${{ steps.release_tag.outputs.tag }}-armeabi-v7a.apk`**: Dành cho điện thoại Android đời cũ (32-bit).
 
-            ### Tính năng mới & nâng cấp ở ${{ steps.release_tag.outputs.tag }}
-            - **Thư mục lưu gọn gàng trong `Download/Download All`:** Tự động phân loại tệp tải về vào `Download/Download All/Videos`, `Download/Download All/Musics`, `Download/Download All/Images` (vẫn giữ hiển thị đầy đủ các tệp đã tải ở phiên bản cũ).
-            - **Xem trước / Nghe thử trực tiếp khi dán link:** Bấm trực tiếp vào ảnh thu nhỏ hoặc nút **"Xem trước ngay" / "Nghe thử ngay"** để phát thử đoạn video/nhạc (có tua -10s/+10s, Hi-Fi Boost và nút Tải ngay) trước khi tải về máy.
-            - **Hi-Fi Boost cho trình phát Video:** Tự động bật tăng cường âm thanh (`BassBoost` + `LoudnessEnhancer`) khi xem video đã tải, có nút bật/tắt **Hi-Fi** ngay trên thanh công cụ.
-            - **Thiết kế lại bảng chọn Tốc độ phát:** Giao diện đối xứng 2×4 nút bằng nhau, hiển thị số tốc độ cố định (`.2f`) kèm nút tinh chỉnh `− / +` 0.05x — gọn đẹp, hoàn toàn không còn lỗi nhảy dòng chồi sụt cho cả Nhạc và Video.
+            ### Cải thiện trải nghiệm ở ${{ steps.release_tag.outputs.tag }}
+            - **Quay lại danh sách tìm kiếm tức thì:** Giữ nguyên kết quả tìm kiếm đã tải (kể cả các trang đã bấm *Tải thêm*) sau khi bạn chọn bài hoặc xem trước — bấm thanh **"← Quay lại kết quả tìm kiếm"**, nút **"← Chọn bài khác"** ngay trong hộp xem trước, hoặc vuốt/bấm **Back** điện thoại để chọn bài khác mà không cần tìm lại.
+            - **Ghi chú rõ ràng cho cụm 6 logo nền tảng:** Thêm dòng tiêu đề *"Tải tệp bất kỳ từ 1.000+ website, ứng dụng..."* phía trên 6 biểu tượng (kèm nhãn nhận diện nền tảng tự động khi dán link) để tránh gây nhầm lẫn là nút tìm kiếm.
           files: release-apks/*.apk

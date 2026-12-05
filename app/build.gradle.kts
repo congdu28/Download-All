@@ -12,8 +12,8 @@ android {
         applicationId = "com.congdu.downloadall"
         minSdk = 26
         targetSdk = 35
-        versionCode = 20
-        versionName = "2.5.0"
+        versionCode = 21
+        versionName = "2.5.1"
 
         resourceConfigurations += listOf("vi", "en")
 

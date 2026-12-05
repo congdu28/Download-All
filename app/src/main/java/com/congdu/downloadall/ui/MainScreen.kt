@@ -4,6 +4,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.text.format.Formatter
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -43,6 +44,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
@@ -907,14 +909,52 @@ private fun DownloadTab(
     var lastSearchedKey by remember { mutableStateOf("") }
     var showOnlinePreview by remember { mutableStateOf(false) }
 
+    // Preserved search session so user can preview/inspect a picked result and return
+    // straight back to the exact search list (including loaded pages) with 1 tap or Back!
+    var savedSearchQuery by remember { mutableStateOf("") }
+    var savedSearchSource by remember { mutableStateOf(SearchSource.YOUTUBE) }
+    var savedSearchResults by remember { mutableStateOf<List<MediaSearchResult>>(emptyList()) }
+    var savedSearchCursor by remember { mutableStateOf<SearchPageCursor?>(null) }
+    var savedSearchReachedEnd by remember { mutableStateOf(false) }
+    var pickedFromSearchUrl by remember { mutableStateOf<String?>(null) }
+
+    val cleanedCurrentUrl = remember(urlInput) { MainActivity.extractFirstUrl(urlInput) }
+    val canReturnToSearch = hasValidUrl &&
+        savedSearchResults.isNotEmpty() &&
+        savedSearchQuery.isNotBlank() &&
+        pickedFromSearchUrl == cleanedCurrentUrl
+
+    val returnToSearchResults: () -> Unit = {
+        if (savedSearchResults.isNotEmpty() && savedSearchQuery.isNotBlank()) {
+            searchSource = savedSearchSource
+            searchResults = savedSearchResults
+            nextSearchCursor = savedSearchCursor
+            reachedSearchEnd = savedSearchReachedEnd
+            lastSearchedKey = "${savedSearchSource.name}|$savedSearchQuery"
+            searchError = null
+            pickedFromSearchUrl = null
+            onUrlChange(savedSearchQuery)
+        }
+    }
+
+    // Pressing hardware/gesture Back after picking a search result returns smoothly to the search list!
+    BackHandler(enabled = canReturnToSearch && !showOnlinePreview) {
+        returnToSearchResults()
+    }
+
     if (showOnlinePreview && hasValidUrl) {
-        val cleanedPreviewUrl = remember(urlInput) { MainActivity.extractFirstUrl(urlInput) }
         OnlineStreamPreviewDialog(
-            sourceUrl = cleanedPreviewUrl,
-            sourceLabel = linkPreview?.sourceName ?: LinkPreviewFetcher.detectSourceLabel(cleanedPreviewUrl),
+            sourceUrl = cleanedCurrentUrl,
+            sourceLabel = linkPreview?.sourceName ?: LinkPreviewFetcher.detectSourceLabel(cleanedCurrentUrl),
             title = linkPreview?.title,
             thumbnail = linkPreview?.thumbnail,
             preferAudio = mediaType == MediaType.AUDIO,
+            onBackToSearch = if (canReturnToSearch) {
+                {
+                    showOnlinePreview = false
+                    returnToSearchResults()
+                }
+            } else null,
             onDownloadNow = onStartDownload,
             onDismiss = { showOnlinePreview = false }
         )
@@ -981,7 +1021,7 @@ private fun DownloadTab(
     }
 
     LaunchedEffect(urlInput) {
-        if (urlInput.isBlank() || hasValidUrl) {
+        if (urlInput.isBlank()) {
             searchResults = emptyList()
             nextSearchCursor = null
             reachedSearchEnd = false
@@ -989,6 +1029,22 @@ private fun DownloadTab(
             isSearching = false
             isLoadingMoreSearch = false
             lastSearchedKey = ""
+            savedSearchQuery = ""
+            savedSearchResults = emptyList()
+            savedSearchCursor = null
+            savedSearchReachedEnd = false
+            pickedFromSearchUrl = null
+        } else if (hasValidUrl) {
+            searchResults = emptyList()
+            nextSearchCursor = null
+            reachedSearchEnd = false
+            searchError = null
+            isSearching = false
+            isLoadingMoreSearch = false
+            lastSearchedKey = ""
+            if (pickedFromSearchUrl != cleanedCurrentUrl) {
+                pickedFromSearchUrl = null
+            }
         }
     }
 
@@ -999,7 +1055,7 @@ private fun DownloadTab(
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. Evenly-spaced 6 Official Brand Icons Dock
+        // 1. Supported Platforms Showcase Dock (+ clear header so users know these are supported sources)
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1008,18 +1064,55 @@ private fun DownloadTab(
             shape = RoundedCornerShape(18.dp),
             color = MaterialTheme.colorScheme.surface
         ) {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 6.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                DetectedPlatform.entries.forEach { platform ->
-                    PlatformDockItem(
-                        platform = platform,
-                        isHighlighted = detectedPlatform == platform,
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Tải tệp bất kỳ từ 1.000+ website, ứng dụng...",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
+                    if (detectedPlatform != null) {
+                        Spacer(Modifier.width(6.dp))
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f)
+                        ) {
+                            Text(
+                                text = detectedPlatform.label,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    DetectedPlatform.entries.forEach { platform ->
+                        PlatformDockItem(
+                            platform = platform,
+                            isHighlighted = detectedPlatform == platform,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
             }
         }
@@ -1147,13 +1240,61 @@ private fun DownloadTab(
                 },
                 onLoadMore = loadMoreSearchResults,
                 onPickResult = { picked ->
-                    searchResults = emptyList()
-                    nextSearchCursor = null
-                    reachedSearchEnd = false
+                    // Save current search session so user can return anytime to pick another track/video!
+                    savedSearchQuery = urlInput.trim()
+                    savedSearchSource = searchSource
+                    savedSearchResults = searchResults
+                    savedSearchCursor = nextSearchCursor
+                    savedSearchReachedEnd = reachedSearchEnd
+                    pickedFromSearchUrl = picked.videoUrl
                     searchError = null
                     onUrlChange(picked.videoUrl)
                 }
             )
+        }
+
+        // 2C. Quick "Back to Search Results" bar whenever a link was picked from search
+        AnimatedVisibility(
+            visible = canReturnToSearch,
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically()
+        ) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(13.dp))
+                    .border(
+                        1.dp,
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
+                        RoundedCornerShape(13.dp)
+                    )
+                    .clickable(onClick = returnToSearchResults),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Quay lại",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "Quay lại kết quả tìm kiếm \"$savedSearchQuery\" (${savedSearchResults.size})",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
         }
 
         // 3. Polished Media Preview Card (shown cleanly when a link is entered)

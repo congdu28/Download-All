@@ -89,6 +89,7 @@ fun OnlineStreamPreviewDialog(
     title: String?,
     thumbnail: Bitmap?,
     preferAudio: Boolean,
+    onBackToSearch: (() -> Unit)? = null,
     onDownloadNow: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -556,17 +557,26 @@ fun OnlineStreamPreviewDialog(
                     }
                 }
 
-                // Bottom Action Row: Close | Download Now!
+                // Bottom Action Row: Back to Search (or Close) | Download Now!
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TextButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.weight(0.8f)
-                    ) {
-                        Text("Đóng", fontWeight = FontWeight.SemiBold)
+                    if (onBackToSearch != null) {
+                        TextButton(
+                            onClick = onBackToSearch,
+                            modifier = Modifier.weight(0.95f)
+                        ) {
+                            Text("← Chọn bài khác", fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+                    } else {
+                        TextButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.weight(0.8f)
+                        ) {
+                            Text("Đóng", fontWeight = FontWeight.SemiBold)
+                        }
                     }
                     Box(
                         modifier = Modifier
