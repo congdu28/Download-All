@@ -146,9 +146,12 @@ def _extract_facebook_public_html(url: str) -> Optional[dict]:
         "Upgrade-Insecure-Requests": "1",
     }
     patterns = (
+        ("HD", r'"progressive_url"\s*:\s*"(https?:[^"]+)"[^}]{0,200}"quality"\s*:\s*"HD"'),
+        ("HD", r'"quality"\s*:\s*"HD"[^}]{0,200}"progressive_url"\s*:\s*"(https?:[^"]+)"'),
         ("HD", r'"browser_native_hd_url"\s*:\s*"(https?:[^"]+)"'),
         ("HD", r'"playable_url_quality_hd"\s*:\s*"(https?:[^"]+)"'),
         ("HD", r'"hd_src"\s*:\s*"(https?:[^"]+)"'),
+        ("MP4", r'"progressive_url"\s*:\s*"(https?:[^"]+)"'),
         ("SD", r'"browser_native_sd_url"\s*:\s*"(https?:[^"]+)"'),
         ("SD", r'"playable_url"\s*:\s*"(https?:[^"]+)"'),
         ("SD", r'"sd_src"\s*:\s*"(https?:[^"]+)"'),

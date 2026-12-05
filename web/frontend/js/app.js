@@ -130,7 +130,7 @@
 
   function buildBookmarkletCode() {
     const appOrigin = window.location.origin;
-    /* Zero-cookie, Trusted-Types-safe, single-line-safe bookmarklet for Facebook/Instagram/Web */
+    /* Zero-cookie, Trusted-Types-safe, single-line-safe bookmarklet for FB Reels 2025-2026 */
     const fn = function (origin) {
       try {
         var id = "__da_helper_panel__";
@@ -140,6 +140,8 @@
         var pctChar = String.fromCharCode(37);
         var unesc = function (s) {
           return String(s || "")
+            .replace(/\\u003C/gi, "<")
+            .replace(/\\u003E/gi, ">")
             .replace(/\\\//g, "/")
             .replace(/\\u0026/g, "&")
             .replace(/\\u0025/g, pctChar)
@@ -152,6 +154,7 @@
         var pushUrl = function (label, raw, score) {
           var u = unesc(raw);
           if (!u || u.indexOf("http") !== 0) return;
+          if (u.indexOf(".jpg") !== -1 || u.indexOf(".png") !== -1 || u.indexOf(".webp") !== -1) return;
           if (seen.has(u)) return;
           seen.add(u);
           found.push({ label: label, url: u, score: score });
@@ -159,107 +162,114 @@
 
         var currentId = (location.href.match(/(?:reel|reels|videos|v=)\/?(\d{6,})/) || [])[1] || "";
 
-        var patterns = [
-          ["HD", /"browser_native_hd_url"\s*:\s*"(https?:[^"]+)"/g],
-          ["HD", /"playable_url_quality_hd"\s*:\s*"(https?:[^"]+)"/g],
-          ["HD", /"hd_src"\s*:\s*"(https?:[^"]+)"/g],
-          ["SD", /"browser_native_sd_url"\s*:\s*"(https?:[^"]+)"/g],
-          ["SD", /"playable_url"\s*:\s*"(https?:[^"]+)"/g],
-          ["SD", /"sd_src"\s*:\s*"(https?:[^"]+)"/g]
-        ];
-
-        var scripts = document.scripts || [];
-        var chunks = [];
-        for (var si = 0; si < scripts.length; si++) {
-          var txt = scripts[si].textContent || "";
-          if (txt.indexOf("playable_url") !== -1 || txt.indexOf("browser_native_") !== -1 || txt.indexOf("hd_src") !== -1) {
-            chunks.push(txt);
+        var scanText = function (text, baseScore) {
+          if (!text) return;
+          var blocks = [text];
+          if (currentId && text.indexOf(currentId) !== -1) {
+            var idx = text.indexOf(currentId);
+            blocks = [text.slice(Math.max(0, idx - 12000), idx + 35000), text];
           }
-        }
-        var pageText = chunks.join("\n");
-
-        var searchBlocks = [pageText];
-        if (currentId && pageText.indexOf(currentId) !== -1) {
-          var idx = pageText.indexOf(currentId);
-          searchBlocks = [pageText.slice(Math.max(0, idx - 8000), idx + 18000), pageText];
-        }
-
-        for (var bi = 0; bi < searchBlocks.length; bi++) {
-          var blk = searchBlocks[bi];
-          for (var pi = 0; pi < patterns.length; pi++) {
-            var lbl = patterns[pi][0];
-            var re = patterns[pi][1];
-            re.lastIndex = 0;
-            var m;
-            while ((m = re.exec(blk)) !== null) {
-              pushUrl(lbl, m[1], (bi === 0 ? 12 : 2) + (lbl === "HD" ? 5 : 1));
-              if (found.length >= 16) break;
-            }
-          }
-        }
-
-        var walkObj = function (root, depth, visited) {
-          if (!root || typeof root !== "object" || depth > 7 || visited.has(root)) return;
-          visited.add(root);
-          var keys;
-          try {
-            keys = Object.keys(root);
-          } catch (e) {
-            return;
-          }
-          for (var ki = 0; ki < keys.length; ki++) {
-            var k = keys[ki];
-            var v;
-            try {
-              v = root[k];
-            } catch (e) {
-              continue;
-            }
-            if (typeof v === "string" && v.indexOf("http") === 0) {
-              if (k === "browser_native_hd_url" || k === "playable_url_quality_hd" || k === "hdSrc") {
-                pushUrl("HD", v, 20);
-              } else if (k === "browser_native_sd_url" || k === "playable_url" || k === "sdSrc") {
-                pushUrl("SD", v, 15);
-              } else if (k === "src" && v.indexOf("fbcdn.net") !== -1 && v.indexOf(".mp4") !== -1) {
-                pushUrl("MP4", v, 14);
+          var pats = [
+            ["HD", /"progressive_url"\s*:\s*"(https?:[^"]+)"[^}]{0,200}"quality"\s*:\s*"HD"/g],
+            ["HD", /"quality"\s*:\s*"HD"[^}]{0,200}"progressive_url"\s*:\s*"(https?:[^"]+)"/g],
+            ["HD", /"browser_native_hd_url"\s*:\s*"(https?:[^"]+)"/g],
+            ["HD", /"playable_url_quality_hd"\s*:\s*"(https?:[^"]+)"/g],
+            ["HD", /"hd_src"\s*:\s*"(https?:[^"]+)"/g],
+            ["MP4", /"progressive_url"\s*:\s*"(https?:[^"]+)"/g],
+            ["SD", /"browser_native_sd_url"\s*:\s*"(https?:[^"]+)"/g],
+            ["SD", /"playable_url"\s*:\s*"(https?:[^"]+)"/g],
+            ["SD", /"sd_src"\s*:\s*"(https?:[^"]+)"/g]
+          ];
+          for (var bi = 0; bi < blocks.length; bi++) {
+            var blk = blocks[bi];
+            var bonus = bi === 0 && blocks.length > 1 ? 15 : 0;
+            for (var pi = 0; pi < pats.length; pi++) {
+              var lbl = pats[pi][0];
+              var re = pats[pi][1];
+              re.lastIndex = 0;
+              var m;
+              while ((m = re.exec(blk)) !== null) {
+                pushUrl(lbl, m[1], baseScore + bonus + (lbl === "HD" ? 8 : lbl === "MP4" ? 5 : 2));
+                if (found.length >= 24) break;
               }
-            } else if (v && typeof v === "object" && (k === "videoData" || k === "props" || k === "memoizedProps" || k === "return" || k === "media" || k === "playableVideo" || k === "video" || k === "0")) {
-              walkObj(v, depth + 1, visited);
             }
           }
         };
 
-        var vids = document.querySelectorAll("video");
-        for (var vi = 0; vi < vids.length; vi++) {
-          var vEl = vids[vi];
-          var src = vEl.currentSrc || vEl.src || "";
-          if (src.indexOf("http") === 0) pushUrl("Video", src, 10);
-          var vKeys = Object.keys(vEl);
-          for (var vk = 0; vk < vKeys.length; vk++) {
-            if (vKeys[vk].indexOf("__react") === 0) {
-              walkObj(vEl[vKeys[vk]], 0, new Set());
+        var walkDeep = function (obj, depth, vis) {
+          if (!obj || typeof obj !== "object" || depth > 5 || vis.has(obj)) return;
+          vis.add(obj);
+          var ks;
+          try { ks = Object.keys(obj); } catch (e) { return; }
+          for (var i = 0; i < ks.length && i < 60; i++) {
+            var k = ks[i];
+            if (k === "return" || k === "sibling" || k === "child" || k === "stateNode" || k === "_owner") continue;
+            var v;
+            try { v = obj[k]; } catch (e) { continue; }
+            if (typeof v === "string" && v.indexOf("http") === 0) {
+              if (k === "browser_native_hd_url" || k === "playable_url_quality_hd" || k === "hdSrc" || k === "hd_src") {
+                pushUrl("HD", v, 30);
+              } else if (k === "progressive_url") {
+                var q = (obj.metadata && obj.metadata.quality) || "MP4";
+                pushUrl(q, v, q === "HD" ? 32 : 26);
+              } else if (k === "browser_native_sd_url" || k === "playable_url" || k === "sdSrc" || k === "sd_src") {
+                pushUrl("SD", v, 22);
+              } else if ((k === "src" || k === "url") && v.indexOf("fbcdn.net") !== -1 && (v.indexOf(".mp4") !== -1 || v.indexOf("/o1/v/t2/") !== -1)) {
+                pushUrl("MP4", v, 18);
+              }
+            } else if (v && typeof v === "object") {
+              walkDeep(v, depth + 1, vis);
             }
           }
-        }
+        };
 
-        if (window.performance && performance.getEntriesByType) {
-          var perf = performance.getEntriesByType("resource") || [];
-          for (var ri = perf.length - 1; ri >= 0 && found.length < 18; ri--) {
-            var rName = perf[ri].name || "";
-            if (rName.indexOf("fbcdn.net") !== -1 && rName.indexOf(".mp4") !== -1) {
-              var cleanR = rName.replace(/[&?](?:bytestart|byteend)=\d+/g, "");
-              pushUrl("Stream", cleanR, 6);
+        var scanDom = function () {
+          var scripts = document.scripts || [];
+          var chunks = [];
+          for (var si = 0; si < scripts.length; si++) {
+            var txt = scripts[si].textContent || "";
+            if (txt.indexOf("progressive_url") !== -1 || txt.indexOf("playable_url") !== -1 || txt.indexOf("browser_native_") !== -1 || txt.indexOf("hd_src") !== -1) {
+              chunks.push(txt);
             }
           }
-        }
+          scanText(chunks.join("\n"), 10);
 
-        found.sort(function (a, b) { return b.score - a.score; });
-        var top = found.slice(0, 6);
+          var vids = document.querySelectorAll("video");
+          for (var vi = 0; vi < vids.length; vi++) {
+            var vEl = vids[vi];
+            var src = vEl.currentSrc || vEl.src || "";
+            if (src.indexOf("http") === 0) pushUrl("Video", src, 14);
+            var vKeys = Object.keys(vEl);
+            for (var vk = 0; vk < vKeys.length; vk++) {
+              if (vKeys[vk].indexOf("__reactFiber") === 0 || vKeys[vk].indexOf("__reactInternalInstance") === 0) {
+                var cur = vEl[vKeys[vk]];
+                var steps = 0;
+                while (cur && steps < 24) {
+                  if (cur.memoizedProps) walkDeep(cur.memoizedProps, 0, new Set());
+                  cur = cur.return;
+                  steps++;
+                }
+              }
+            }
+          }
+
+          if (window.performance && performance.getEntriesByType) {
+            var perf = performance.getEntriesByType("resource") || [];
+            for (var ri = perf.length - 1; ri >= 0 && found.length < 24; ri--) {
+              var rName = perf[ri].name || "";
+              if (rName.indexOf("fbcdn.net") !== -1 && (rName.indexOf(".mp4") !== -1 || rName.indexOf("/o1/v/t2/") !== -1)) {
+                var cleanR = rName.replace(/[&?](?:bytestart|byteend)=\d+/g, "");
+                pushUrl("Stream", cleanR, 6);
+              }
+            }
+          }
+        };
+
         var cleanTitle = (document.title || "video").replace(/[<>:"/\\|?*\r\n]+/g, " ").trim().slice(0, 85) || "video";
 
         var box = document.createElement("div");
         box.id = id;
-        box.style.cssText = "position:fixed;right:18px;bottom:18px;z-index:2147483647;width:340px;max-width:92vw;background:#0f172a;color:#f8fafc;border:1px solid #38bdf8;border-radius:16px;padding:14px;font-family:'Google Sans',system-ui,sans-serif;box-shadow:0 20px 50px rgba(0,0,0,.6);";
+        box.style.cssText = "position:fixed;right:18px;bottom:18px;z-index:2147483647;width:350px;max-width:92vw;background:#0f172a;color:#f8fafc;border:1px solid #38bdf8;border-radius:16px;padding:14px;font-family:'Google Sans',system-ui,sans-serif;box-shadow:0 20px 50px rgba(0,0,0,.6);";
 
         var hdr = document.createElement("div");
         hdr.style.cssText = "display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;";
@@ -276,73 +286,95 @@
 
         var statusEl = document.createElement("div");
         statusEl.style.cssText = "font-size:12px;color:#94a3b8;margin-bottom:10px;line-height:1.4;";
-        statusEl.textContent = top.length
-          ? "Tìm thấy " + top.length + " luồng video trực tiếp:"
-          : "Không tìm thấy luồng MP4 trực tiếp. Hãy bấm phát video 2 giây rồi bấm lại, hoặc mở video ở tab riêng.";
+        statusEl.textContent = "Đang quét luồng video trên trang...";
         box.appendChild(statusEl);
 
         var list = document.createElement("div");
         list.style.cssText = "display:flex;flex-direction:column;gap:8px;max-height:260px;overflow:auto;";
-
-        top.forEach(function (item, i) {
-          var row = document.createElement("div");
-          row.style.cssText = "display:flex;gap:6px;align-items:center;";
-
-          var dlBtn = document.createElement("button");
-          dlBtn.textContent = "⬇ Lưu " + item.label + " #" + (i + 1);
-          dlBtn.style.cssText = "flex:1;padding:8px 10px;border:none;border-radius:10px;background:linear-gradient(135deg,#06b6d4,#3b82f6);color:#fff;font-weight:700;font-size:12px;cursor:pointer;";
-          dlBtn.onclick = function () {
-            dlBtn.disabled = true;
-            dlBtn.textContent = "Đang tải về máy...";
-            fetch(item.url)
-              .then(function (r) {
-                if (!r.ok) throw new Error("HTTP " + r.status);
-                return r.blob();
-              })
-              .then(function (blob) {
-                var bu = URL.createObjectURL(blob);
-                var a = document.createElement("a");
-                a.href = bu;
-                a.download = cleanTitle + "_" + item.label + ".mp4";
-                document.body.appendChild(a);
-                a.click();
-                a.remove();
-                setTimeout(function () { URL.revokeObjectURL(bu); }, 15000);
-                dlBtn.textContent = "Đã lưu về máy!";
-              })
-              .catch(function () {
-                window.open(origin + "/?media=" + encodeURIComponent(item.url) + "&title=" + encodeURIComponent(cleanTitle), "_blank");
-                dlBtn.textContent = "Đã chuyển sang Download All";
-              })
-              .finally(function () {
-                dlBtn.disabled = false;
-              });
-          };
-
-          var openBtn = document.createElement("button");
-          openBtn.textContent = "↗ Web";
-          openBtn.style.cssText = "padding:8px 10px;border:1px solid #334155;border-radius:10px;background:#1e293b;color:#e2e8f0;font-size:12px;font-weight:600;cursor:pointer;";
-          openBtn.onclick = function () {
-            window.open(origin + "/?media=" + encodeURIComponent(item.url) + "&title=" + encodeURIComponent(cleanTitle), "_blank");
-          };
-
-          row.appendChild(dlBtn);
-          row.appendChild(openBtn);
-          list.appendChild(row);
-        });
-
-        if (!top.length) {
-          var sendPageBtn = document.createElement("button");
-          sendPageBtn.textContent = "↗ Gửi link trang sang Download All Web";
-          sendPageBtn.style.cssText = "width:100%;padding:9px 12px;border:none;border-radius:10px;background:linear-gradient(135deg,#06b6d4,#3b82f6);color:#fff;font-weight:700;font-size:12px;cursor:pointer;";
-          sendPageBtn.onclick = function () {
-            window.open(origin + "/?url=" + encodeURIComponent(location.href), "_blank");
-          };
-          list.appendChild(sendPageBtn);
-        }
-
         box.appendChild(list);
         document.body.appendChild(box);
+
+        var renderResults = function () {
+          while (list.firstChild) list.removeChild(list.firstChild);
+          found.sort(function (a, b) { return b.score - a.score; });
+          var top = found.slice(0, 6);
+          statusEl.textContent = top.length
+            ? "Tìm thấy " + top.length + " luồng video trực tiếp:"
+            : "Không tìm thấy luồng MP4 trực tiếp. Hãy bấm F5 tải lại đúng link Reel này rồi bấm dấu trang lại.";
+
+          top.forEach(function (item, i) {
+            var row = document.createElement("div");
+            row.style.cssText = "display:flex;gap:6px;align-items:center;";
+
+            var dlBtn = document.createElement("button");
+            dlBtn.textContent = "⬇ Lưu " + item.label + " #" + (i + 1);
+            dlBtn.style.cssText = "flex:1;padding:8px 10px;border:none;border-radius:10px;background:linear-gradient(135deg,#06b6d4,#3b82f6);color:#fff;font-weight:700;font-size:12px;cursor:pointer;";
+            dlBtn.onclick = function () {
+              dlBtn.disabled = true;
+              dlBtn.textContent = "Đang tải về máy...";
+              fetch(item.url)
+                .then(function (r) {
+                  if (!r.ok) throw new Error("HTTP " + r.status);
+                  return r.blob();
+                })
+                .then(function (blob) {
+                  var bu = URL.createObjectURL(blob);
+                  var a = document.createElement("a");
+                  a.href = bu;
+                  a.download = cleanTitle + "_" + item.label + ".mp4";
+                  document.body.appendChild(a);
+                  a.click();
+                  a.remove();
+                  setTimeout(function () { URL.revokeObjectURL(bu); }, 15000);
+                  dlBtn.textContent = "Đã lưu về máy!";
+                })
+                .catch(function () {
+                  window.open(origin + "/?media=" + encodeURIComponent(item.url) + "&title=" + encodeURIComponent(cleanTitle), "_blank");
+                  dlBtn.textContent = "Đã chuyển sang Download All";
+                })
+                .finally(function () {
+                  dlBtn.disabled = false;
+                });
+            };
+
+            var openBtn = document.createElement("button");
+            openBtn.textContent = "↗ Web";
+            openBtn.style.cssText = "padding:8px 10px;border:1px solid #334155;border-radius:10px;background:#1e293b;color:#e2e8f0;font-size:12px;font-weight:600;cursor:pointer;";
+            openBtn.onclick = function () {
+              window.open(origin + "/?media=" + encodeURIComponent(item.url) + "&title=" + encodeURIComponent(cleanTitle), "_blank");
+            };
+
+            row.appendChild(dlBtn);
+            row.appendChild(openBtn);
+            list.appendChild(row);
+          });
+
+          if (!top.length) {
+            var sendPageBtn = document.createElement("button");
+            sendPageBtn.textContent = "↗ Gửi link trang sang Download All Web";
+            sendPageBtn.style.cssText = "width:100%;padding:9px 12px;border:none;border-radius:10px;background:linear-gradient(135deg,#06b6d4,#3b82f6);color:#fff;font-weight:700;font-size:12px;cursor:pointer;";
+            sendPageBtn.onclick = function () {
+              window.open(origin + "/?url=" + encodeURIComponent(location.href), "_blank");
+            };
+            list.appendChild(sendPageBtn);
+          }
+        };
+
+        scanDom();
+        if (found.length) {
+          renderResults();
+        } else {
+          statusEl.textContent = "Đang đọc dữ liệu Reel từ trình duyệt của bạn (không gửi ra ngoài)...";
+          fetch(location.href, { credentials: "include" })
+            .then(function (r) { return r.text(); })
+            .then(function (html) {
+              scanText(html, 25);
+              renderResults();
+            })
+            .catch(function () {
+              renderResults();
+            });
+        }
       } catch (err) {
         alert("Download All Helper: " + (err && err.message ? err.message : String(err)));
       }
