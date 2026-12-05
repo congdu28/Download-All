@@ -7,7 +7,15 @@ from typing import Dict, List, Optional
 import httpx
 import yt_dlp
 
-from .config import COOKIES_FILE, DESKTOP_UA, IS_VERCEL, detect_platform, is_safe_web_url
+from .config import (
+    COOKIES_FILE,
+    DESKTOP_UA,
+    IS_VERCEL,
+    detect_platform,
+    is_safe_web_url,
+    sanitize_filename,
+    sign_download_token,
+)
 from .models import (
     AudioFormat,
     DirectDownloadItem,
@@ -338,17 +346,21 @@ def resolve_direct_download(req: DownloadRequest) -> DirectDownloadResponse:
                 thumb = tt.get("cover")
         if not img_urls:
             img_urls = [url]
-        items = [
-            DirectDownloadItem(
-                title=f"{title} #{i}" if len(img_urls) > 1 else title,
-                filename=f"image_{i}.jpg",
-                url=u,
-                kind="IMAGE",
-                quality="Ảnh gốc",
-                ext="jpg",
+        items = []
+        for i, u in enumerate(img_urls, start=1):
+            fname = sanitize_filename(f"{title}_{i}" if len(img_urls) > 1 else title, "jpg", f"image_{i}")
+            tok = sign_download_token({"u": u, "f": fname, "h": {"User-Agent": DESKTOP_UA}})
+            items.append(
+                DirectDownloadItem(
+                    title=f"{title} #{i}" if len(img_urls) > 1 else title,
+                    filename=fname,
+                    url=u,
+                    download_token=tok,
+                    kind="IMAGE",
+                    quality="Ảnh gốc",
+                    ext="jpg",
+                )
             )
-            for i, u in enumerate(img_urls, start=1)
-        ]
         return DirectDownloadResponse(platform=platform, title=title, thumbnail=thumb or img_urls[0], items=items)
 
     # 2. TikTok fast path (HD no-watermark + MP3)
@@ -360,6 +372,8 @@ def resolve_direct_download(req: DownloadRequest) -> DirectDownloadResponse:
             if req.media_type == MediaType.AUDIO:
                 music = tt.get("music")
                 if isinstance(music, str) and music.startswith("http"):
+                    fname = sanitize_filename(title, "mp3", "tiktok_audio")
+                    tok = sign_download_token({"u": music, "f": fname, "h": {"User-Agent": DESKTOP_UA}})
                     return DirectDownloadResponse(
                         platform="TikTok",
                         title=title,
@@ -367,8 +381,9 @@ def resolve_direct_download(req: DownloadRequest) -> DirectDownloadResponse:
                         items=[
                             DirectDownloadItem(
                                 title=title,
-                                filename="tiktok_audio.mp3",
+                                filename=fname,
                                 url=music,
+                                download_token=tok,
                                 kind="AUDIO",
                                 quality="MP3 gốc",
                                 ext="mp3",
@@ -378,6 +393,8 @@ def resolve_direct_download(req: DownloadRequest) -> DirectDownloadResponse:
             else:
                 vid = tt.get("hdplay") or tt.get("play")
                 if isinstance(vid, str) and vid.startswith("http"):
+                    fname = sanitize_filename(title, "mp4", "tiktok_video")
+                    tok = sign_download_token({"u": vid, "f": fname, "h": {"User-Agent": DESKTOP_UA}})
                     return DirectDownloadResponse(
                         platform="TikTok",
                         title=title,
@@ -385,8 +402,9 @@ def resolve_direct_download(req: DownloadRequest) -> DirectDownloadResponse:
                         items=[
                             DirectDownloadItem(
                                 title=title,
-                                filename="tiktok_video.mp4",
+                                filename=fname,
                                 url=vid,
+                                download_token=tok,
                                 kind="VIDEO",
                                 quality="HD Không logo" if tt.get("hdplay") else "MP4",
                                 ext="mp4",
@@ -441,6 +459,13 @@ def resolve_direct_download(req: DownloadRequest) -> DirectDownloadResponse:
     title = info.get("title") or "Download All Media"
     height = info.get("height")
     quality = f"{height}p {ext.upper()}" if height else ext.upper()
+    fname = sanitize_filename(title, ext, "download_all")
+
+    raw_headers = dict(info.get("http_headers") or {})
+    safe_headers = {"User-Agent": raw_headers.get("User-Agent") or DESKTOP_UA}
+    if raw_headers.get("Referer"):
+        safe_headers["Referer"] = raw_headers["Referer"]
+    tok = sign_download_token({"u": direct_url, "f": fname, "h": safe_headers})
 
     return DirectDownloadResponse(
         platform=platform,
@@ -449,8 +474,9 @@ def resolve_direct_download(req: DownloadRequest) -> DirectDownloadResponse:
         items=[
             DirectDownloadItem(
                 title=title,
-                filename=f"{title[:80]}.{ext}",
+                filename=fname,
                 url=direct_url,
+                download_token=tok,
                 kind=req.media_type.value,
                 quality=quality,
                 ext=ext,

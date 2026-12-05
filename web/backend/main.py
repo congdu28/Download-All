@@ -16,10 +16,13 @@ from .config import (
     ACCESS_PASSWORD,
     APP_VERSION,
     COOKIES_FILE,
+    DESKTOP_UA,
     FRONTEND_DIR,
     IS_VERCEL,
     MAX_CONCURRENT_DOWNLOADS,
     ensure_directories,
+    is_safe_web_url,
+    verify_download_token,
 )
 from .engine import download_manager, has_aria2c, has_ffmpeg, update_yt_dlp_core
 from .library import decode_file_id, delete_library_file, get_storage_stats, list_library
@@ -256,6 +259,58 @@ async def start_direct_download(body: DownloadRequest):
         raise HTTPException(status_code=400, detail=str(exc))
     except Exception as exc:
         raise HTTPException(status_code=422, detail=f"Không thể lấy link tải trực tiếp: {exc}")
+
+
+@app.get("/api/downloads/chunk", dependencies=[Depends(require_auth)])
+async def fetch_download_chunk(
+    token: str = Query(..., min_length=10),
+    start: int = Query(default=0, ge=0),
+    size: int = Query(default=3_000_000, ge=65536, le=3_500_000),
+):
+    """Fetch a <=3.5MB byte-range chunk from upstream CDN (stays under Vercel's 4.5MB limit)."""
+    payload = verify_download_token(token)
+    if not payload:
+        raise HTTPException(status_code=403, detail="Phiên tải đã hết hạn, vui lòng tải lại.")
+    url = str(payload.get("u") or "")
+    if not is_safe_web_url(url):
+        raise HTTPException(status_code=400, detail="Liên kết không hợp lệ.")
+
+    headers = dict(payload.get("h") or {})
+    headers.setdefault("User-Agent", DESKTOP_UA)
+    end = start + size - 1
+    headers["Range"] = f"bytes={start}-{end}"
+
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(25.0, read=45.0), follow_redirects=True) as client:
+            resp = await client.get(url, headers=headers)
+            if resp.status_code not in (200, 206):
+                raise HTTPException(status_code=502, detail=f"CDN trả về mã lỗi {resp.status_code}")
+
+            content = resp.content
+            content_type = resp.headers.get("content-type") or "application/octet-stream"
+            content_range = resp.headers.get("content-range") or ""
+            total_size = 0
+            if "/" in content_range:
+                tail = content_range.rsplit("/", 1)[-1].strip()
+                if tail.isdigit():
+                    total_size = int(tail)
+            if total_size == 0:
+                cl = resp.headers.get("content-length") or ""
+                if cl.isdigit():
+                    total_size = int(cl)
+
+            is_complete = resp.status_code == 200 or (total_size > 0 and (start + len(content)) >= total_size) or len(content) < size
+            out_headers = {
+                "X-Total-Size": str(total_size),
+                "X-Chunk-Size": str(len(content)),
+                "X-Complete": "1" if is_complete else "0",
+                "Cache-Control": "no-store",
+            }
+            return Response(content=content, media_type=content_type, headers=out_headers)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Lỗi tải dữ liệu từ CDN: {exc}")
 
 
 @app.post("/api/downloads", dependencies=[Depends(require_auth)])

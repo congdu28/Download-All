@@ -164,6 +164,7 @@ class DirectDownloadItem(BaseModel):
     title: str
     filename: str
     url: str
+    download_token: str = ""
     kind: str  # VIDEO | AUDIO | IMAGE
     quality: str = ""
     ext: str = ""

@@ -18,8 +18,9 @@
     libraryQuery: "",
     modalTargetUrl: null,
     serverlessMode: false,
-    autoBrowserDownload: localStorage.getItem("da_auto_dl") === "1",
+    autoBrowserDownload: localStorage.getItem("da_auto_dl") !== "0",
     theme: localStorage.getItem("da_theme") || "dark",
+    abortControllers: new Map(),
   };
 
   const $ = (id) => document.getElementById(id);
@@ -360,56 +361,95 @@
 
     if (state.serverlessMode) {
       const tempId = `sv_${Date.now()}`;
+      const controller = new AbortController();
+      state.abortControllers.set(tempId, controller);
+
       upsertTask({
         task_id: tempId,
         url,
         platform: "Serverless",
         title: url,
         media_type: state.mediaType,
-        quality_label: "Tải trực tiếp",
+        quality_label: "Đang phân tích",
         status: "RUNNING",
-        progress: 40,
-        status_line: "Đang lấy link tải trực tiếp từ máy chủ...",
+        progress: 5,
+        status_line: "Đang kết nối & lấy luồng tải...",
         files: [],
         created_at: Date.now() / 1000,
       });
+
       try {
         const res = await api("/api/downloads/direct", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(payload),
+          signal: controller.signal,
         });
-        upsertTask({
+
+        const baseTask = {
           task_id: tempId,
           url,
           platform: res.platform,
           title: res.title,
           media_type: state.mediaType,
           quality_label: (res.items[0] && res.items[0].quality) || "Trực tiếp",
+          status: "RUNNING",
+          progress: 8,
+          status_line: "Đang tải tệp về máy...",
+          files: [],
+          saved_blobs: [],
+          created_at: Date.now() / 1000,
+        };
+        upsertTask(baseTask);
+
+        const savedBlobs = [];
+        for (let idx = 0; idx < res.items.length; idx++) {
+          const item = res.items[idx];
+          const blobInfo = await downloadChunkedToBlob(
+            tempId,
+            baseTask,
+            item,
+            idx,
+            res.items.length,
+            controller.signal
+          );
+          savedBlobs.push(blobInfo);
+          // Automatically save each completed file straight to the user's computer!
+          saveBlobToDisk(blobInfo.blobUrl, blobInfo.filename);
+        }
+
+        upsertTask({
+          ...baseTask,
           status: "COMPLETED",
           progress: 100,
-          status_line: `Sẵn sàng tải trực tiếp (${res.items.length} tệp)`,
+          speed: "",
+          eta: "",
+          status_line: `Đã tải xong & lưu về máy (${savedBlobs.length} tệp)`,
+          saved_blobs: savedBlobs,
           direct_items: res.items,
-          files: [],
-          created_at: Date.now() / 1000,
         });
-        toast("Đã lấy link tải trực tiếp!", "ok");
+        toast(`Đã lưu về máy: ${res.title}`, "ok");
       } catch (err) {
+        const isAbort = err && err.name === "AbortError";
         upsertTask({
           task_id: tempId,
           url,
           platform: "Serverless",
           title: url,
           media_type: state.mediaType,
-          quality_label: "Lỗi",
-          status: "FAILED",
+          quality_label: isAbort ? "Đã hủy" : "Lỗi",
+          status: isAbort ? "CANCELLED" : "FAILED",
           progress: 0,
-          error: err.message,
-          status_line: "Không lấy được link tải",
+          speed: "",
+          eta: "",
+          error: isAbort ? null : err.message,
+          status_line: isAbort ? "Đã hủy tải xuống" : "Tải thất bại",
           files: [],
           created_at: Date.now() / 1000,
         });
-        toast(err.message, "err");
+        if (!isAbort) toast(err.message, "err");
+      } finally {
+        state.abortControllers.delete(tempId);
       }
       return;
     }
@@ -474,6 +514,85 @@
     }
   }
 
+  function saveBlobToDisk(blobUrl, filename) {
+    const a = document.createElement("a");
+    a.href = blobUrl;
+    a.download = filename || "download";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+
+  async function downloadChunkedToBlob(taskId, baseTask, item, itemIndex, totalItems, signal) {
+    const CHUNK_SIZE = 3_000_000; // 3 MB per request (safe under Vercel 4.5 MB limit)
+    const parts = [];
+    let offset = 0;
+    let totalSize = 0;
+    let mimeType = "application/octet-stream";
+    const startTs = performance.now();
+
+    while (true) {
+      const qs = new URLSearchParams({
+        token: item.download_token,
+        start: String(offset),
+        size: String(CHUNK_SIZE),
+      });
+      const resp = await fetch(`/api/downloads/chunk?${qs.toString()}`, {
+        credentials: "same-origin",
+        signal,
+      });
+      if (!resp.ok) {
+        let msg = `Lỗi tải dữ liệu (${resp.status})`;
+        try {
+          const j = await resp.json();
+          if (j && j.detail) msg = j.detail;
+        } catch (_) {}
+        throw new Error(msg);
+      }
+
+      const buf = await resp.arrayBuffer();
+      if (buf.byteLength > 0) {
+        parts.push(buf);
+        offset += buf.byteLength;
+      }
+
+      const hdrTotal = Number(resp.headers.get("X-Total-Size") || "0");
+      if (hdrTotal > 0) totalSize = hdrTotal;
+      const ctype = resp.headers.get("Content-Type");
+      if (ctype) mimeType = ctype;
+
+      const elapsedSec = Math.max(0.1, (performance.now() - startTs) / 1000);
+      const speedBps = offset / elapsedSec;
+      const pct = totalSize > 0 ? Math.min(99, (offset / totalSize) * 100) : Math.min(95, 15 + parts.length * 10);
+      const etaSec = totalSize > 0 && speedBps > 0 ? Math.max(0, (totalSize - offset) / speedBps) : 0;
+
+      const fileTag = totalItems > 1 ? ` (${itemIndex + 1}/${totalItems})` : "";
+      upsertTask({
+        ...baseTask,
+        status: "RUNNING",
+        progress: Number(pct.toFixed(1)),
+        speed: `${formatBytes(speedBps)}/s`,
+        eta: etaSec > 0 ? `${Math.ceil(etaSec)}s` : "",
+        status_line:
+          totalSize > 0
+            ? `Đang tải${fileTag}: ${formatBytes(offset)} / ${formatBytes(totalSize)} (${pct.toFixed(0)}%)`
+            : `Đang tải${fileTag}: ${formatBytes(offset)}...`,
+      });
+
+      const isComplete = resp.headers.get("X-Complete") === "1" || buf.byteLength === 0;
+      if (isComplete) break;
+    }
+
+    const blob = new Blob(parts, { type: mimeType });
+    const blobUrl = URL.createObjectURL(blob);
+    return {
+      blobUrl,
+      filename: item.filename || "download",
+      sizeBytes: blob.size,
+      quality: item.quality || item.ext || "",
+    };
+  }
+
   function triggerBrowserDownload(fileId) {
     const a = document.createElement("a");
     a.href = `/api/library/${encodeURIComponent(fileId)}/download`;
@@ -514,14 +633,25 @@
           CANCELLED: "Đã hủy",
         }[t.status] || t.status;
 
-        const directButtons = (t.direct_items || [])
+        const blobButtons = (t.saved_blobs || [])
           .map(
-            (d) => `
-            <a class="btn btn-primary small" href="${escapeHtml(d.url)}" target="_blank" rel="noopener noreferrer" download="${escapeHtml(d.filename)}">
-              ⬇ Tải về máy (${escapeHtml(d.quality || d.ext.toUpperCase())})
+            (b, i) => `
+            <a class="btn btn-primary small" href="${escapeHtml(b.blobUrl)}" download="${escapeHtml(b.filename)}">
+              ⬇ Lưu lại vào máy (${formatBytes(b.sizeBytes)}${t.saved_blobs.length > 1 ? ` #${i + 1}` : ""})
             </a>`
           )
           .join("");
+
+        const directButtons =
+          blobButtons ||
+          (t.direct_items || [])
+            .map(
+              (d) => `
+            <a class="btn btn-primary small" href="${escapeHtml(d.url)}" target="_blank" rel="noopener noreferrer" download="${escapeHtml(d.filename)}">
+              ⬇ Tải về máy (${escapeHtml(d.quality || d.ext.toUpperCase())})
+            </a>`
+            )
+            .join("");
 
         const fileButtons =
           directButtons +
@@ -569,8 +699,13 @@
 
     container.querySelectorAll(".js-cancel-task").forEach((btn) => {
       btn.addEventListener("click", async () => {
+        const tid = btn.dataset.tid;
+        if (state.abortControllers.has(tid)) {
+          state.abortControllers.get(tid).abort();
+          return;
+        }
         try {
-          await api(`/api/downloads/${encodeURIComponent(btn.dataset.tid)}/cancel`, { method: "POST" });
+          await api(`/api/downloads/${encodeURIComponent(tid)}/cancel`, { method: "POST" });
           toast("Đã yêu cầu hủy tác vụ.", "info");
         } catch (err) {
           toast(err.message, "err");

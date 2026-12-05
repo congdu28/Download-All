@@ -1,7 +1,14 @@
+import base64
+import hashlib
+import hmac
 import ipaddress
+import json
 import os
+import re
 import socket
+import time
 from pathlib import Path
+from typing import Optional
 from urllib.parse import urlparse
 
 APP_VERSION = "2.6.0-web"
@@ -26,6 +33,48 @@ SETTINGS_FILE = DATA_DIR / "settings.json"
 MAX_CONCURRENT_DOWNLOADS = max(1, min(8, int(os.getenv("DOWNLOAD_ALL_MAX_CONCURRENT", "3"))))
 ACCESS_PASSWORD = os.getenv("DOWNLOAD_ALL_PASSWORD", "").strip()
 ALLOW_PRIVATE_URLS = os.getenv("DOWNLOAD_ALL_ALLOW_PRIVATE_URLS", "false").lower() == "true"
+
+# Deterministic signing key so stateless download tokens verify across all Vercel lambda instances
+_RAW_SIGNING_SEED = (
+    os.getenv("DOWNLOAD_ALL_SECRET")
+    or os.getenv("VERCEL_PROJECT_ID")
+    or ACCESS_PASSWORD
+    or "download-all-web-signing-key-v26"
+)
+TOKEN_SIGNING_KEY = hashlib.sha256(_RAW_SIGNING_SEED.encode("utf-8")).digest()
+
+
+def sanitize_filename(name: str, ext: str = "", fallback: str = "download") -> str:
+    cleaned = re.sub(r'[<>:"/\\|?*\x00-\x1f\r\n]+', " ", name or "").strip(" .")
+    cleaned = re.sub(r"\s+", " ", cleaned)[:110] or fallback
+    clean_ext = re.sub(r"[^a-zA-Z0-9]", "", ext or "").lower()
+    if clean_ext and not cleaned.lower().endswith(f".{clean_ext}"):
+        return f"{cleaned}.{clean_ext}"
+    return cleaned
+
+
+def sign_download_token(payload: dict, ttl_seconds: int = 3600) -> str:
+    data = dict(payload)
+    data["exp"] = int(time.time()) + ttl_seconds
+    raw = json.dumps(data, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    b64 = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+    sig = hmac.new(TOKEN_SIGNING_KEY, b64.encode("ascii"), hashlib.sha256).hexdigest()[:32]
+    return f"{b64}.{sig}"
+
+
+def verify_download_token(token: str) -> Optional[dict]:
+    try:
+        b64, sig = token.rsplit(".", 1)
+        expected = hmac.new(TOKEN_SIGNING_KEY, b64.encode("ascii"), hashlib.sha256).hexdigest()[:32]
+        if not hmac.compare_digest(sig, expected):
+            return None
+        padding = "=" * (-len(b64) % 4)
+        data = json.loads(base64.urlsafe_b64decode(b64 + padding).decode("utf-8"))
+        if int(data.get("exp", 0)) < int(time.time()):
+            return None
+        return data
+    except Exception:
+        return None
 
 DESKTOP_UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
