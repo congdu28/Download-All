@@ -76,8 +76,43 @@
 
     document.querySelectorAll("video").forEach((v) => {
       const src = v.currentSrc || v.src || "";
-      if (src.startsWith("http")) pushUrl("Video", src, 8);
+      if (src.startsWith("http")) pushUrl("Video", src, 10);
+      Object.keys(v).forEach((k) => {
+        if (!k.startsWith("__react")) return;
+        const walk = (obj, d, vis) => {
+          if (!obj || typeof obj !== "object" || d > 7 || vis.has(obj)) return;
+          vis.add(obj);
+          let ks;
+          try { ks = Object.keys(obj); } catch (_) { return; }
+          ks.forEach((key) => {
+            let val;
+            try { val = obj[key]; } catch (_) { return; }
+            if (typeof val === "string" && val.startsWith("http")) {
+              if (key === "browser_native_hd_url" || key === "playable_url_quality_hd" || key === "hdSrc") {
+                pushUrl("HD", val, 20);
+              } else if (key === "browser_native_sd_url" || key === "playable_url" || key === "sdSrc") {
+                pushUrl("SD", val, 15);
+              } else if (key === "src" && val.includes("fbcdn.net") && val.includes(".mp4")) {
+                pushUrl("MP4", val, 14);
+              }
+            } else if (val && typeof val === "object" && ["videoData", "props", "memoizedProps", "return", "media", "playableVideo", "video", "0"].includes(key)) {
+              walk(val, d + 1, vis);
+            }
+          });
+        };
+        walk(v[k], 0, new Set());
+      });
     });
+
+    if (window.performance && performance.getEntriesByType) {
+      const perf = performance.getEntriesByType("resource") || [];
+      for (let i = perf.length - 1; i >= 0 && found.length < 18; i--) {
+        const name = perf[i].name || "";
+        if (name.includes("fbcdn.net") && name.includes(".mp4")) {
+          pushUrl("Stream", name.replace(/[&?](?:bytestart|byteend)=\d+/g, ""), 6);
+        }
+      }
+    }
 
     found.sort((a, b) => b.score - a.score);
     return {
