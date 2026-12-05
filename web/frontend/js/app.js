@@ -403,9 +403,10 @@
         upsertTask(baseTask);
 
         const savedBlobs = [];
+        let usedProxy = false;
         for (let idx = 0; idx < res.items.length; idx++) {
           const item = res.items[idx];
-          const blobInfo = await downloadChunkedToBlob(
+          const blobInfo = await downloadSmartToBlob(
             tempId,
             baseTask,
             item,
@@ -413,18 +414,20 @@
             res.items.length,
             controller.signal
           );
+          if (blobInfo.via === "proxy") usedProxy = true;
           savedBlobs.push(blobInfo);
           // Automatically save each completed file straight to the user's computer!
           saveBlobToDisk(blobInfo.blobUrl, blobInfo.filename);
         }
 
+        const routeNote = usedProxy ? "Qua proxy Vercel" : "Trực tiếp CDN • 0 MB Vercel";
         upsertTask({
           ...baseTask,
           status: "COMPLETED",
           progress: 100,
           speed: "",
           eta: "",
-          status_line: `Đã tải xong & lưu về máy (${savedBlobs.length} tệp)`,
+          status_line: `Đã tải xong & lưu về máy (${savedBlobs.length} tệp • ${routeNote})`,
           saved_blobs: savedBlobs,
           direct_items: res.items,
         });
@@ -523,6 +526,80 @@
     a.remove();
   }
 
+  async function downloadSmartToBlob(taskId, baseTask, item, itemIndex, totalItems, signal) {
+    // Tier 1: Try direct browser fetch from CDN (0 MB Vercel bandwidth!)
+    if (item.url && item.url.startsWith("http")) {
+      try {
+        const resp = await fetch(item.url, {
+          mode: "cors",
+          credentials: "omit",
+          signal,
+        });
+        if (resp.ok && resp.body) {
+          const totalSize = Number(resp.headers.get("content-length") || "0");
+          const mimeType = resp.headers.get("content-type") || "application/octet-stream";
+          const reader = resp.body.getReader();
+          const parts = [];
+          let loaded = 0;
+          const startTs = performance.now();
+          let lastUiTs = 0;
+          const fileTag = totalItems > 1 ? ` (${itemIndex + 1}/${totalItems})` : "";
+
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (value && value.byteLength > 0) {
+              parts.push(value);
+              loaded += value.byteLength;
+              const now = performance.now();
+              if (now - lastUiTs > 180) {
+                lastUiTs = now;
+                const elapsedSec = Math.max(0.1, (now - startTs) / 1000);
+                const speedBps = loaded / elapsedSec;
+                const pct =
+                  totalSize > 0
+                    ? Math.min(99, (loaded / totalSize) * 100)
+                    : Math.min(95, 15 + parts.length * 2);
+                const etaSec =
+                  totalSize > 0 && speedBps > 0 ? Math.max(0, (totalSize - loaded) / speedBps) : 0;
+
+                upsertTask({
+                  ...baseTask,
+                  status: "RUNNING",
+                  progress: Number(pct.toFixed(1)),
+                  speed: `${formatBytes(speedBps)}/s`,
+                  eta: etaSec > 0 ? `${Math.ceil(etaSec)}s` : "",
+                  status_line:
+                    totalSize > 0
+                      ? `⚡ Trực tiếp CDN${fileTag}: ${formatBytes(loaded)} / ${formatBytes(totalSize)} (${pct.toFixed(0)}%)`
+                      : `⚡ Trực tiếp CDN${fileTag}: ${formatBytes(loaded)}...`,
+                });
+              }
+            }
+          }
+
+          if (loaded > 0) {
+            const blob = new Blob(parts, { type: mimeType });
+            const blobUrl = URL.createObjectURL(blob);
+            return {
+              blobUrl,
+              filename: item.filename || "download",
+              sizeBytes: blob.size,
+              quality: item.quality || item.ext || "",
+              via: "direct",
+            };
+          }
+        }
+      } catch (err) {
+        if (err && err.name === "AbortError") throw err;
+        // CDN blocked CORS or direct fetch failed -> seamlessly fall back to chunked proxy
+      }
+    }
+
+    // Tier 2: Fallback via 3 MB chunked proxy on Vercel
+    return downloadChunkedToBlob(taskId, baseTask, item, itemIndex, totalItems, signal);
+  }
+
   async function downloadChunkedToBlob(taskId, baseTask, item, itemIndex, totalItems, signal) {
     const CHUNK_SIZE = 3_000_000; // 3 MB per request (safe under Vercel 4.5 MB limit)
     const parts = [];
@@ -575,8 +652,8 @@
         eta: etaSec > 0 ? `${Math.ceil(etaSec)}s` : "",
         status_line:
           totalSize > 0
-            ? `Đang tải${fileTag}: ${formatBytes(offset)} / ${formatBytes(totalSize)} (${pct.toFixed(0)}%)`
-            : `Đang tải${fileTag}: ${formatBytes(offset)}...`,
+            ? `☁️ Qua proxy${fileTag}: ${formatBytes(offset)} / ${formatBytes(totalSize)} (${pct.toFixed(0)}%)`
+            : `☁️ Qua proxy${fileTag}: ${formatBytes(offset)}...`,
       });
 
       const isComplete = resp.headers.get("X-Complete") === "1" || buf.byteLength === 0;
@@ -590,6 +667,7 @@
       filename: item.filename || "download",
       sizeBytes: blob.size,
       quality: item.quality || item.ext || "",
+      via: "proxy",
     };
   }
 
