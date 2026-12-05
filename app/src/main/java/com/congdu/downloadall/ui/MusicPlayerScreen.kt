@@ -65,9 +65,13 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import java.util.Locale
 import com.congdu.downloadall.data.DownloadedMediaItem
 import com.congdu.downloadall.service.MusicPlayerController
 import com.congdu.downloadall.service.MusicPlayerState
@@ -80,10 +84,10 @@ import com.congdu.downloadall.ui.theme.BrandViolet
 import kotlin.math.roundToInt
 
 /**
- * Reusable custom playback speed slider dialog (0.25x -> 3.00x, step 0.05x) + quick presets,
- * shared by both Music Player and Video Player!
+ * Polished, jitter-free playback speed picker (0.25x -> 3.00x, step 0.05x) with fixed-width
+ * hero readout, +/- fine-tune buttons, smooth slider, and symmetric 2x4 preset grid.
+ * Shared by both Music Player and Video Player!
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PlaybackSpeedSliderDialog(
     currentSpeed: Float,
@@ -92,71 +96,215 @@ fun PlaybackSpeedSliderDialog(
     onDismiss: () -> Unit
 ) {
     var sliderVal by remember(currentSpeed) { mutableFloatStateOf(currentSpeed.coerceIn(0.25f, 3.0f)) }
-    val presets = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+    val presetRows = remember {
+        listOf(
+            listOf(0.5f, 0.75f, 1.0f, 1.25f),
+            listOf(1.5f, 1.75f, 2.0f, 2.5f)
+        )
+    }
 
-    AlertDialog(
+    val applySpeed: (Float) -> Unit = { raw ->
+        val snapped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.25f, 3.0f)
+        sliderVal = snapped
+        onSpeedChanged(snapped)
+    }
+
+    Dialog(
         onDismissRequest = onDismiss,
-        title = {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp),
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 6.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(24.dp))
+                    .padding(horizontal = 20.dp, vertical = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Text("Tốc độ phát", fontWeight = FontWeight.Bold)
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = accentColor.copy(alpha = 0.2f)
+                // Header
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
-                        text = formatSpeedLabel(sliderVal),
-                        color = accentColor,
+                        text = "Tốc độ phát",
+                        style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.ExtraBold,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Kéo thanh trượt hoặc chọn mức có sẵn",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-            }
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Slider(
-                    value = sliderVal,
-                    onValueChange = { raw ->
-                        val snapped = (raw * 20f).roundToInt() / 20f
-                        sliderVal = snapped.coerceIn(0.25f, 3.0f)
-                        onSpeedChanged(sliderVal)
-                    },
-                    valueRange = 0.25f..3.0f,
-                    colors = SliderDefaults.colors(
-                        thumbColor = accentColor,
-                        activeTrackColor = accentColor
-                    )
-                )
+
+                // Centered Hero Readout with -0.05x / +0.05x fine-tune controls (fixed width, zero jitter!)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("0.25x", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("1.0x", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("3.0x", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Surface(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                            .clickable { applySpeed(sliderVal - 0.05f) },
+                        color = MaterialTheme.colorScheme.surfaceContainerLow
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = "−",
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.width(16.dp))
+
+                    Surface(
+                        modifier = Modifier.width(124.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        color = accentColor.copy(alpha = 0.14f)
+                    ) {
+                        Text(
+                            text = String.format(Locale.US, "%.2fx", sliderVal),
+                            color = accentColor,
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(vertical = 8.dp)
+                        )
+                    }
+
+                    Spacer(Modifier.width(16.dp))
+
+                    Surface(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                            .clickable { applySpeed(sliderVal + 0.05f) },
+                        color = MaterialTheme.colorScheme.surfaceContainerLow
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = "+",
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
                 }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    presets.forEach { preset ->
-                        FilterChip(
-                            selected = kotlin.math.abs(sliderVal - preset) < 0.02f,
-                            onClick = {
-                                sliderVal = preset
-                                onSpeedChanged(preset)
-                            },
-                            label = { Text(formatSpeedLabel(preset), fontWeight = FontWeight.SemiBold) }
+
+                // Smooth Slider + Scale Markers
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Slider(
+                        value = sliderVal,
+                        onValueChange = { raw -> applySpeed(raw) },
+                        valueRange = 0.25f..3.0f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = accentColor,
+                            activeTrackColor = accentColor,
+                            inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant
+                        )
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("0.25x", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("1.00x", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("3.00x", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+
+                // Symmetric 2x4 Equal-Width Preset Grid (ZERO line wrapping, ZERO layout shift!)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    presetRows.forEach { rowPresets ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            rowPresets.forEach { preset ->
+                                val isSelected = kotlin.math.abs(sliderVal - preset) < 0.02f
+                                Surface(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(38.dp)
+                                        .clip(RoundedCornerShape(11.dp))
+                                        .border(
+                                            width = if (isSelected) 1.5.dp else 1.dp,
+                                            color = if (isSelected) accentColor else MaterialTheme.colorScheme.outlineVariant,
+                                            shape = RoundedCornerShape(11.dp)
+                                        )
+                                        .clickable { applySpeed(preset) },
+                                    color = if (isSelected) accentColor.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceContainerLow
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = formatSpeedLabel(preset),
+                                            fontSize = 12.sp,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (isSelected) accentColor else MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            textAlign = TextAlign.Center
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Bottom Action Row: Reset 1.0x | Done
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(
+                        enabled = kotlin.math.abs(sliderVal - 1.0f) >= 0.02f,
+                        onClick = { applySpeed(1.0f) }
+                    ) {
+                        Text("Mặc định (1.0x)", fontWeight = FontWeight.SemiBold)
+                    }
+
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(onClick = onDismiss),
+                        color = accentColor
+                    ) {
+                        Text(
+                            text = "Xong",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.padding(horizontal = 22.dp, vertical = 9.dp)
                         )
                     }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Xong", fontWeight = FontWeight.Bold) }
         }
-    )
+    }
 }
 
 fun formatSpeedLabel(speed: Float): String {

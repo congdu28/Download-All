@@ -9,6 +9,8 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
+import android.media.audiofx.BassBoost
+import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
 import android.view.Surface
 import android.view.TextureView
@@ -181,6 +183,33 @@ private fun VideoPlayerWithPipOverlay(
     var positionMs by remember { mutableIntStateOf(0) }
     var videoAspectRatio by remember { mutableFloatStateOf(16f / 9f) }
     var playbackSpeed by remember { mutableFloatStateOf(1.0f) }
+    var hiFiBoostEnabled by remember { mutableStateOf(true) }
+    var bassBoost by remember { mutableStateOf<BassBoost?>(null) }
+    var loudnessEnhancer by remember { mutableStateOf<LoudnessEnhancer?>(null) }
+
+    val applyVideoHiFi: (MediaPlayer?, Boolean) -> Unit = { player, enabled ->
+        runCatching { bassBoost?.release() }
+        runCatching { loudnessEnhancer?.release() }
+        bassBoost = null
+        loudnessEnhancer = null
+        if (enabled && player != null) {
+            val sessionId = runCatching { player.audioSessionId }.getOrDefault(0)
+            if (sessionId > 0) {
+                runCatching {
+                    bassBoost = BassBoost(0, sessionId).apply {
+                        if (strengthSupported) setStrength(450.toShort())
+                        this.enabled = true
+                    }
+                }
+                runCatching {
+                    loudnessEnhancer = LoudnessEnhancer(sessionId).apply {
+                        setTargetGain(400)
+                        this.enabled = true
+                    }
+                }
+            }
+        }
+    }
 
     var isSeeking by remember { mutableStateOf(false) }
     var showControls by remember { mutableStateOf(true) }
@@ -301,6 +330,7 @@ private fun VideoPlayerWithPipOverlay(
                 isPrepared = true
                 durationMs = player.duration.coerceAtLeast(0)
                 activeSurface?.let { runCatching { player.setSurface(it) } }
+                applyVideoHiFi(player, hiFiBoostEnabled)
                 player.start()
                 isPlaying = true
             }
@@ -329,6 +359,7 @@ private fun VideoPlayerWithPipOverlay(
             if (PipVideoBridge.onPauseVideo === pauseHook) {
                 PipVideoBridge.onPauseVideo = null
             }
+            applyVideoHiFi(null, false)
             runCatching {
                 if (mp.isPlaying) mp.stop()
                 mp.release()
@@ -817,7 +848,7 @@ private fun VideoPlayerWithPipOverlay(
                             )
                         }
 
-                        // Frosted Utility Bar: Speed | PiP | Share | Open External
+                        // Frosted Utility Bar: Hi-Fi | Speed | PiP | Share | Open External
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(16.dp),
@@ -826,10 +857,19 @@ private fun VideoPlayerWithPipOverlay(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                                    .padding(horizontal = 4.dp, vertical = 6.dp),
                                 horizontalArrangement = Arrangement.SpaceEvenly,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                VideoActionPill(
+                                    icon = AppVectorIcons.Equalizer,
+                                    label = if (hiFiBoostEnabled) "Hi-Fi" else "Hi-Fi Tắt",
+                                    active = hiFiBoostEnabled,
+                                    onClick = {
+                                        hiFiBoostEnabled = !hiFiBoostEnabled
+                                        applyVideoHiFi(mediaPlayer, hiFiBoostEnabled)
+                                    }
+                                )
                                 VideoActionPill(
                                     icon = AppVectorIcons.Speed,
                                     label = formatSpeedLabel(playbackSpeed),
@@ -838,7 +878,7 @@ private fun VideoPlayerWithPipOverlay(
                                 )
                                 VideoActionPill(
                                     icon = AppVectorIcons.ChevronDown,
-                                    label = "Cửa sổ PiP",
+                                    label = "PiP",
                                     active = false,
                                     onClick = { isPipMode = true }
                                 )

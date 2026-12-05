@@ -164,7 +164,7 @@ fun RedesignedLibraryTab(
                 val folderSubtitle = if (storageSettings.mode == StorageMode.CUSTOM && !storageSettings.customDisplayPath.isNullOrBlank()) {
                     storageSettings.customDisplayPath
                 } else {
-                    "Movies • Music • Pictures → DownloadAll"
+                    "Download/Download All → Videos • Musics • Images"
                 }
                 Text(
                     text = folderSubtitle,
@@ -634,7 +634,7 @@ fun RedesignedSettingsTab(
             val storageSummary = if (storageSettings.mode == StorageMode.CUSTOM && !storageSettings.customDisplayPath.isNullOrBlank()) {
                 storageSettings.customDisplayPath
             } else {
-                "Tự động (Movies / Music / Pictures)"
+                "Download/Download All (Videos / Musics / Images)"
             }
 
             ExpandableSettingRow(
@@ -669,7 +669,7 @@ fun RedesignedSettingsTab(
                         text = if (storageSettings.mode == StorageMode.CUSTOM && !storageSettings.customDisplayPath.isNullOrBlank()) {
                             "Tất cả tệp sẽ lưu tại: ${storageSettings.customDisplayPath}"
                         } else {
-                            "Video → Movies/DownloadAll • Nhạc → Music/DownloadAll • Ảnh → Pictures/DownloadAll"
+                            "Lưu trong Download/Download All:\n• Video → Videos • Nhạc → Musics • Ảnh → Images"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant

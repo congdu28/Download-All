@@ -15,12 +15,19 @@ import java.io.File
 
 object MediaExporter {
 
-    private const val SUBFOLDER = "DownloadAll"
+    private const val ROOT_DOWNLOAD_FOLDER = "Download All"
+    private const val LEGACY_SUBFOLDER = "DownloadAll"
 
     private val audioExtensions = setOf("mp3", "m4a", "opus", "ogg", "flac", "wav", "aac")
     private val videoExtensions = setOf("mp4", "mkv", "webm", "mov", "3gp", "avi")
     private val imageExtensions = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "avif")
     private val ignoredExtensions = setOf("part", "ytdl", "temp", "description", "json")
+
+    private fun subFolderNameFor(kind: SavedMediaKind): String = when (kind) {
+        SavedMediaKind.VIDEO -> "Videos"
+        SavedMediaKind.AUDIO -> "Musics"
+        SavedMediaKind.IMAGE -> "Images"
+    }
 
     fun exportStagingFiles(
         context: Context,
@@ -67,9 +74,9 @@ object MediaExporter {
 
             if (savedName == null) {
                 savedName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    saveToMediaStoreQ(context, file, kind, mimeType)
+                    saveToMediaStoreDownloadsQ(context, file, kind, mimeType)
                 } else {
-                    saveToLegacyPublicDir(context, file, kind, mimeType)
+                    saveToLegacyDownloadsDir(context, file, kind, mimeType)
                 }
             }
 
@@ -107,21 +114,19 @@ object MediaExporter {
         sourceFile.name
     }.getOrNull()
 
-    private fun saveToMediaStoreQ(
+    /**
+     * Android 10+ (Scoped Storage): Saves cleanly into
+     * Download/Download All/Videos, Download/Download All/Musics, Download/Download All/Images
+     */
+    private fun saveToMediaStoreDownloadsQ(
         context: Context,
         sourceFile: File,
         kind: SavedMediaKind,
         mimeType: String
     ): String? {
         val resolver = context.contentResolver
-        val (collection, relativePath) = when (kind) {
-            SavedMediaKind.IMAGE -> MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY) to
-                "${Environment.DIRECTORY_PICTURES}/$SUBFOLDER"
-            SavedMediaKind.AUDIO -> MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY) to
-                "${Environment.DIRECTORY_MUSIC}/$SUBFOLDER"
-            SavedMediaKind.VIDEO -> MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY) to
-                "${Environment.DIRECTORY_MOVIES}/$SUBFOLDER"
-        }
+        val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val relativePath = "${Environment.DIRECTORY_DOWNLOADS}/$ROOT_DOWNLOAD_FOLDER/${subFolderNameFor(kind)}"
 
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, sourceFile.name)
@@ -149,20 +154,14 @@ object MediaExporter {
     }
 
     @Suppress("DEPRECATION")
-    private fun saveToLegacyPublicDir(
+    private fun saveToLegacyDownloadsDir(
         context: Context,
         sourceFile: File,
         kind: SavedMediaKind,
         mimeType: String
     ): String? {
-        val baseDir = Environment.getExternalStoragePublicDirectory(
-            when (kind) {
-                SavedMediaKind.IMAGE -> Environment.DIRECTORY_PICTURES
-                SavedMediaKind.AUDIO -> Environment.DIRECTORY_MUSIC
-                SavedMediaKind.VIDEO -> Environment.DIRECTORY_MOVIES
-            }
-        )
-        val targetDir = File(baseDir, SUBFOLDER).apply { mkdirs() }
+        val downloadsRoot = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        val targetDir = File(downloadsRoot, "$ROOT_DOWNLOAD_FOLDER/${subFolderNameFor(kind)}").apply { mkdirs() }
         val targetFile = File(targetDir, sourceFile.name)
         return try {
             sourceFile.copyTo(targetFile, overwrite = true)
@@ -181,13 +180,19 @@ object MediaExporter {
     fun loadDownloadedItems(context: Context): List<DownloadedMediaItem> {
         val items = mutableListOf<DownloadedMediaItem>()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            items += queryMediaStore(context, MediaStore.Video.Media.EXTERNAL_CONTENT_URI, SavedMediaKind.VIDEO)
-            items += queryMediaStore(context, MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, SavedMediaKind.AUDIO)
-            items += queryMediaStore(context, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, SavedMediaKind.IMAGE)
+            // New primary location: Download/Download All/{Videos, Musics, Images}
+            items += queryDownloadsCollectionQ(context)
+            // Keep backward compatibility with previously downloaded files in Movies/Music/Pictures/DownloadAll
+            items += queryLegacyMediaStoreQ(context, MediaStore.Video.Media.EXTERNAL_CONTENT_URI, SavedMediaKind.VIDEO)
+            items += queryLegacyMediaStoreQ(context, MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, SavedMediaKind.AUDIO)
+            items += queryLegacyMediaStoreQ(context, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, SavedMediaKind.IMAGE)
         } else {
-            items += loadLegacyDir(context, SavedMediaKind.VIDEO)
-            items += loadLegacyDir(context, SavedMediaKind.AUDIO)
-            items += loadLegacyDir(context, SavedMediaKind.IMAGE)
+            items += loadLegacyDownloadAllDir(context, SavedMediaKind.VIDEO)
+            items += loadLegacyDownloadAllDir(context, SavedMediaKind.AUDIO)
+            items += loadLegacyDownloadAllDir(context, SavedMediaKind.IMAGE)
+            items += loadOldLegacyPublicDir(context, SavedMediaKind.VIDEO)
+            items += loadOldLegacyPublicDir(context, SavedMediaKind.AUDIO)
+            items += loadOldLegacyPublicDir(context, SavedMediaKind.IMAGE)
         }
 
         val storage = AppPreferences.getStorageSettings(context)
@@ -198,6 +203,81 @@ object MediaExporter {
         return items
             .distinctBy { "${it.displayName}_${it.sizeBytes}" }
             .sortedByDescending { it.dateAddedSeconds }
+    }
+
+    private fun queryDownloadsCollectionQ(context: Context): List<DownloadedMediaItem> {
+        val result = mutableListOf<DownloadedMediaItem>()
+        val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+        val projection = arrayOf(
+            MediaStore.MediaColumns._ID,
+            MediaStore.MediaColumns.DISPLAY_NAME,
+            MediaStore.MediaColumns.SIZE,
+            MediaStore.MediaColumns.DATE_ADDED,
+            MediaStore.MediaColumns.MIME_TYPE,
+            MediaStore.MediaColumns.RELATIVE_PATH,
+            MediaStore.MediaColumns.DURATION
+        )
+        val selection = "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?"
+        val selectionArgs = arrayOf("%$ROOT_DOWNLOAD_FOLDER/%")
+        val sortOrder = "${MediaStore.MediaColumns.DATE_ADDED} DESC"
+
+        runCatching {
+            context.contentResolver.query(
+                collection,
+                projection,
+                selection,
+                selectionArgs,
+                sortOrder
+            )?.use { cursor ->
+                val idCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
+                val nameCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
+                val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE)
+                val dateCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_ADDED)
+                val mimeCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.MIME_TYPE)
+                val pathCol = cursor.getColumnIndex(MediaStore.MediaColumns.RELATIVE_PATH)
+                val durCol = cursor.getColumnIndex(MediaStore.MediaColumns.DURATION)
+
+                while (cursor.moveToNext()) {
+                    val id = cursor.getLong(idCol)
+                    val name = cursor.getString(nameCol) ?: "Media"
+                    val size = cursor.getLong(sizeCol)
+                    if (size <= 0L) continue
+                    val mime = cursor.getString(mimeCol).orEmpty()
+                    val relPath = if (pathCol >= 0) cursor.getString(pathCol).orEmpty() else ""
+                    val ext = name.substringAfterLast('.', "").lowercase()
+
+                    val kind = when {
+                        relPath.contains("/Musics", ignoreCase = true) -> SavedMediaKind.AUDIO
+                        relPath.contains("/Images", ignoreCase = true) -> SavedMediaKind.IMAGE
+                        relPath.contains("/Videos", ignoreCase = true) -> SavedMediaKind.VIDEO
+                        mime.startsWith("image/") || ext in imageExtensions -> SavedMediaKind.IMAGE
+                        mime.startsWith("audio/") || ext in audioExtensions -> SavedMediaKind.AUDIO
+                        mime.startsWith("video/") || ext in videoExtensions -> SavedMediaKind.VIDEO
+                        else -> continue
+                    }
+                    val defaultMime = when (kind) {
+                        SavedMediaKind.IMAGE -> "image/*"
+                        SavedMediaKind.AUDIO -> "audio/*"
+                        SavedMediaKind.VIDEO -> "video/*"
+                    }
+                    val uri = ContentUris.withAppendedId(collection, id)
+                    val durationMs = if (durCol >= 0) cursor.getLong(durCol).coerceAtLeast(0L) else 0L
+
+                    result.add(
+                        DownloadedMediaItem(
+                            uri = uri,
+                            displayName = name,
+                            sizeBytes = size,
+                            dateAddedSeconds = cursor.getLong(dateCol),
+                            kind = kind,
+                            mimeType = mime.ifBlank { defaultMime },
+                            durationMs = durationMs
+                        )
+                    )
+                }
+            }
+        }
+        return result
     }
 
     private fun queryCustomTree(context: Context, treeUri: Uri): List<DownloadedMediaItem> = runCatching {
@@ -260,7 +340,7 @@ object MediaExporter {
         result
     }.getOrDefault(emptyList())
 
-    private fun queryMediaStore(
+    private fun queryLegacyMediaStoreQ(
         context: Context,
         collection: Uri,
         kind: SavedMediaKind
@@ -287,7 +367,7 @@ object MediaExporter {
             )
         }
         val selection = "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?"
-        val selectionArgs = arrayOf("%$SUBFOLDER%")
+        val selectionArgs = arrayOf("%$LEGACY_SUBFOLDER%")
         val sortOrder = "${MediaStore.MediaColumns.DATE_ADDED} DESC"
 
         runCatching {
@@ -332,7 +412,14 @@ object MediaExporter {
     }
 
     @Suppress("DEPRECATION")
-    private fun loadLegacyDir(context: Context, kind: SavedMediaKind): List<DownloadedMediaItem> {
+    private fun loadLegacyDownloadAllDir(context: Context, kind: SavedMediaKind): List<DownloadedMediaItem> {
+        val downloadsRoot = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        val targetDir = File(downloadsRoot, "$ROOT_DOWNLOAD_FOLDER/${subFolderNameFor(kind)}")
+        return listLegacyFiles(context, targetDir, kind)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun loadOldLegacyPublicDir(context: Context, kind: SavedMediaKind): List<DownloadedMediaItem> {
         val baseDir = Environment.getExternalStoragePublicDirectory(
             when (kind) {
                 SavedMediaKind.IMAGE -> Environment.DIRECTORY_PICTURES
@@ -340,9 +427,11 @@ object MediaExporter {
                 SavedMediaKind.VIDEO -> Environment.DIRECTORY_MOVIES
             }
         )
-        val targetDir = File(baseDir, SUBFOLDER)
-        if (!targetDir.exists()) return emptyList()
+        return listLegacyFiles(context, File(baseDir, LEGACY_SUBFOLDER), kind)
+    }
 
+    private fun listLegacyFiles(context: Context, targetDir: File, kind: SavedMediaKind): List<DownloadedMediaItem> {
+        if (!targetDir.exists()) return emptyList()
         return targetDir.listFiles()
             ?.filter { it.isFile }
             ?.map { file ->

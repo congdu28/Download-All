@@ -905,6 +905,20 @@ private fun DownloadTab(
     var reachedSearchEnd by remember { mutableStateOf(false) }
     var searchError by remember { mutableStateOf<String?>(null) }
     var lastSearchedKey by remember { mutableStateOf("") }
+    var showOnlinePreview by remember { mutableStateOf(false) }
+
+    if (showOnlinePreview && hasValidUrl) {
+        val cleanedPreviewUrl = remember(urlInput) { MainActivity.extractFirstUrl(urlInput) }
+        OnlineStreamPreviewDialog(
+            sourceUrl = cleanedPreviewUrl,
+            sourceLabel = linkPreview?.sourceName ?: LinkPreviewFetcher.detectSourceLabel(cleanedPreviewUrl),
+            title = linkPreview?.title,
+            thumbnail = linkPreview?.thumbnail,
+            preferAudio = mediaType == MediaType.AUDIO,
+            onDownloadNow = onStartDownload,
+            onDismiss = { showOnlinePreview = false }
+        )
+    }
 
     val triggerSearch: (SearchSource) -> Unit = { source ->
         val q = urlInput.trim()
@@ -1154,7 +1168,9 @@ private fun DownloadTab(
                 wasFromExternalShare = wasFromExternalShare,
                 preview = linkPreview,
                 isLoading = isLoadingPreview,
+                mediaType = mediaType,
                 photoCount = galleryUrls.size,
+                onPreviewPlay = { showOnlinePreview = true },
                 onSwitchToImageTab = { onMediaTypeChange(MediaType.IMAGE) }
             )
         }
@@ -1492,7 +1508,7 @@ private fun DownloadTab(
                     val saveDesc = if (storageSettings.mode == StorageMode.CUSTOM && !storageSettings.customDisplayPath.isNullOrBlank()) {
                         "Nơi lưu: ${storageSettings.customDisplayPath}"
                     } else {
-                        "Lưu tự động: Movies / Music / Pictures"
+                        "Download/Download All • Videos / Musics / Images"
                     }
                     Text(
                         text = saveDesc,
@@ -1942,7 +1958,7 @@ private fun ImagePickerSubPanel(
 
             else -> {
                 Text(
-                    text = "Bấm \"Tải Ảnh ngay\" để quét sâu và tải ảnh từ liên kết này (lưu vào Pictures/DownloadAll).",
+                    text = "Bấm \"Tải Ảnh ngay\" để quét sâu và tải ảnh từ liên kết này (lưu vào Download/Download All/Images).",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -2046,9 +2062,12 @@ private fun LinkPreviewCard(
     wasFromExternalShare: Boolean,
     preview: LinkPreviewInfo?,
     isLoading: Boolean,
+    mediaType: MediaType,
     photoCount: Int,
+    onPreviewPlay: () -> Unit,
     onSwitchToImageTab: () -> Unit
 ) {
+    val canStreamPreview = mediaType != MediaType.IMAGE && preview?.suggestedMediaType != MediaType.IMAGE
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
@@ -2111,27 +2130,50 @@ private fun LinkPreviewCard(
                 }
             }
 
-            // Thumbnail + Title + Author
+            // Thumbnail (with 1-tap Play Preview badge) + Title + Author + Preview Button
             val thumbBitmap = preview?.thumbnail
-            if (thumbBitmap != null || !preview?.title.isNullOrBlank()) {
+            if (thumbBitmap != null || !preview?.title.isNullOrBlank() || canStreamPreview) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     if (thumbBitmap != null) {
-                        Image(
-                            bitmap = thumbBitmap.asImageBitmap(),
-                            contentDescription = "Ảnh xem trước",
-                            contentScale = ContentScale.Crop,
+                        Box(
                             modifier = Modifier
-                                .width(108.dp)
+                                .width(110.dp)
                                 .aspectRatio(16f / 10f)
                                 .clip(RoundedCornerShape(10.dp))
                                 .border(0.75.dp, MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(10.dp))
-                        )
+                                .clickable(enabled = canStreamPreview, onClick = onPreviewPlay),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Image(
+                                bitmap = thumbBitmap.asImageBitmap(),
+                                contentDescription = "Ảnh xem trước",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            if (canStreamPreview) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.Black.copy(alpha = 0.62f))
+                                        .border(1.2.dp, Color.White.copy(alpha = 0.9f), CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.PlayArrow,
+                                        contentDescription = "Xem trước",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         Text(
                             text = preview?.title ?: "Liên kết từ $sourceLabel",
                             style = MaterialTheme.typography.bodyMedium,
@@ -2147,6 +2189,37 @@ private fun LinkPreviewCard(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                        }
+                        if (canStreamPreview) {
+                            val pillColor = if (mediaType == MediaType.AUDIO) BrandPink else BrandCyan
+                            Surface(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .border(1.dp, pillColor.copy(alpha = 0.55f), RoundedCornerShape(9.dp))
+                                    .clickable(onClick = onPreviewPlay),
+                                color = pillColor.copy(alpha = 0.14f)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.PlayArrow,
+                                        contentDescription = null,
+                                        tint = pillColor,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        text = if (mediaType == MediaType.AUDIO) "Nghe thử ngay" else "Xem trước ngay",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = pillColor,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
                         }
                     }
                 }

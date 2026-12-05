@@ -76,6 +76,9 @@ jobs:
             - **`DownloadAll-${{ steps.release_tag.outputs.tag }}-arm64-v8a.apk`** *(Khuyên dùng)*: Nhẹ, tối ưu cho hầu hết điện thoại Android hiện đại (64-bit).
             - **`DownloadAll-${{ steps.release_tag.outputs.tag }}-armeabi-v7a.apk`**: Dành cho điện thoại Android đời cũ (32-bit).
 
-            ### Nâng cấp & sửa lỗi ở ${{ steps.release_tag.outputs.tag }}
-            - **Tìm kiếm không giới hạn + Nút "Tải thêm kết quả":** Gỡ bỏ giới hạn 12 bài cũ — hiển thị ngay ~20–25 kết quả ở trang đầu và cho phép bấm **"Tải thêm kết quả"** để nạp tiếp nhiều trang mới cho cả **YouTube** (InnerTube continuation) lẫn **TikTok** (tự động lọc trùng và đếm số lượng kết quả đang hiển thị).
+            ### Tính năng mới & nâng cấp ở ${{ steps.release_tag.outputs.tag }}
+            - **Thư mục lưu gọn gàng trong `Download/Download All`:** Tự động phân loại tệp tải về vào `Download/Download All/Videos`, `Download/Download All/Musics`, `Download/Download All/Images` (vẫn giữ hiển thị đầy đủ các tệp đã tải ở phiên bản cũ).
+            - **Xem trước / Nghe thử trực tiếp khi dán link:** Bấm trực tiếp vào ảnh thu nhỏ hoặc nút **"Xem trước ngay" / "Nghe thử ngay"** để phát thử đoạn video/nhạc (có tua -10s/+10s, Hi-Fi Boost và nút Tải ngay) trước khi tải về máy.
+            - **Hi-Fi Boost cho trình phát Video:** Tự động bật tăng cường âm thanh (`BassBoost` + `LoudnessEnhancer`) khi xem video đã tải, có nút bật/tắt **Hi-Fi** ngay trên thanh công cụ.
+            - **Thiết kế lại bảng chọn Tốc độ phát:** Giao diện đối xứng 2×4 nút bằng nhau, hiển thị số tốc độ cố định (`.2f`) kèm nút tinh chỉnh `− / +` 0.05x — gọn đẹp, hoàn toàn không còn lỗi nhảy dòng chồi sụt cho cả Nhạc và Video.
           files: release-apks/*.apk
