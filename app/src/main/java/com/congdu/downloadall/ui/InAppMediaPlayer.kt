@@ -211,6 +211,11 @@ private fun VideoPlayerWithPipOverlay(
         }
     }
 
+    val setVideoHiFiActive: (Boolean) -> Unit = { active ->
+        runCatching { bassBoost?.enabled = active && hiFiBoostEnabled }
+        runCatching { loudnessEnhancer?.enabled = active && hiFiBoostEnabled }
+    }
+
     var isSeeking by remember { mutableStateOf(false) }
     var showControls by remember { mutableStateOf(true) }
     var showSpeedDialog by remember { mutableStateOf(false) }
@@ -283,6 +288,7 @@ private fun VideoPlayerWithPipOverlay(
                     runCatching {
                         if (mediaPlayer?.isPlaying == true) mediaPlayer?.pause()
                     }
+                    setVideoHiFiActive(false)
                     isPlaying = false
                 }
             }
@@ -305,6 +311,7 @@ private fun VideoPlayerWithPipOverlay(
             runCatching {
                 if (mp.isPlaying) mp.pause()
             }
+            setVideoHiFiActive(false)
             isPlaying = false
         }
         PipVideoBridge.onStopAndCloseVideo = stopAndCloseHook
@@ -336,6 +343,7 @@ private fun VideoPlayerWithPipOverlay(
             }
             mp.setOnCompletionListener {
                 isPlaying = false
+                setVideoHiFiActive(false)
                 positionMs = durationMs
                 showControls = true
             }
@@ -371,8 +379,18 @@ private fun VideoPlayerWithPipOverlay(
         }
     }
 
-    LaunchedEffect(isPlaying, isPrepared, isSeeking) {
-        while (isPrepared && isPlaying && !isSeeking) {
+    // Only poll MediaPlayer position while the scrubber UI is actually visible (0 recompositions during full-screen/PiP playback!)
+    LaunchedEffect(isPlaying, isPrepared, isSeeking, showControls, isPipMode, isInSystemPip) {
+        val controlsVisible = showControls && !isPipMode && !isInSystemPip
+        if (controlsVisible && isPrepared && !isSeeking) {
+            runCatching {
+                mediaPlayer?.let { mp ->
+                    positionMs = mp.currentPosition.coerceAtLeast(0)
+                }
+            }
+        }
+        while (controlsVisible && isPrepared && isPlaying && !isSeeking) {
+            delay(500)
             runCatching {
                 mediaPlayer?.let { mp ->
                     if (mp.isPlaying) {
@@ -380,7 +398,6 @@ private fun VideoPlayerWithPipOverlay(
                     }
                 }
             }
-            delay(250)
         }
     }
 
@@ -407,9 +424,11 @@ private fun VideoPlayerWithPipOverlay(
         if (mp != null && isPrepared && errorText == null) {
             if (isPlaying) {
                 runCatching { mp.pause() }
+                setVideoHiFiActive(false)
                 isPlaying = false
             } else {
                 runCatching {
+                    setVideoHiFiActive(true)
                     mp.start()
                     if (playbackSpeed != 1.0f) {
                         mp.playbackParams = mp.playbackParams.setSpeed(playbackSpeed)
@@ -1009,10 +1028,10 @@ private fun ImageViewerBody(
             .fillMaxSize()
             .background(Color.Black)
     ) {
-        val bmp = bitmap
-        if (bmp != null) {
+        val imageBmp = remember(bitmap) { bitmap?.asImageBitmap() }
+        if (imageBmp != null) {
             Image(
-                bitmap = bmp.asImageBitmap(),
+                bitmap = imageBmp,
                 contentDescription = item.displayName,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier

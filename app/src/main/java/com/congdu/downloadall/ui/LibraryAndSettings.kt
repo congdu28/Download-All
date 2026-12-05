@@ -403,10 +403,10 @@ private fun LibraryMediaCard(
                     .background(Brush.linearGradient(badgeColors)),
                 contentAlignment = Alignment.Center
             ) {
-                val bmp = thumb
-                if (bmp != null) {
+                val thumbImg = remember(thumb) { thumb?.asImageBitmap() }
+                if (thumbImg != null) {
                     Image(
-                        bitmap = bmp.asImageBitmap(),
+                        bitmap = thumbImg,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()

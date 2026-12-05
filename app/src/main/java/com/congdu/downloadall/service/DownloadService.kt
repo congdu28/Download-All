@@ -126,21 +126,29 @@ class DownloadService : Service() {
         currentJob = serviceScope.launch {
             val baseDir = getExternalFilesDir("staging") ?: File(cacheDir, "staging")
             val stagingDir = File(baseDir, "job_${System.currentTimeMillis()}").apply { mkdirs() }
+            var lastStateUpdate = 0L
             var lastNotifUpdate = 0L
+            var lastReportedPct = -1
 
             val reportProgress: (Float, Long, String) -> Unit = { progress, eta, statusLine ->
-                DownloadStateHolder.updateState(
-                    DownloadTaskState.Running(
-                        url = config.url,
-                        progress = progress,
-                        etaSeconds = eta,
-                        statusLine = statusLine
-                    )
-                )
                 val now = System.currentTimeMillis()
-                if (now - lastNotifUpdate >= 450L) {
+                val pct = if (progress >= 0f) progress.toInt().coerceIn(0, 100) else -1
+                val isMilestone = pct >= 98 || (pct == -1 && lastReportedPct >= 0) || (lastStateUpdate == 0L)
+                // Throttle StateFlow emissions to ~4Hz (250ms) so yt-dlp's rapid stdout never causes a Compose recomposition storm!
+                if (isMilestone || now - lastStateUpdate >= 250L) {
+                    lastStateUpdate = now
+                    lastReportedPct = pct
+                    DownloadStateHolder.updateState(
+                        DownloadTaskState.Running(
+                            url = config.url,
+                            progress = progress,
+                            etaSeconds = eta,
+                            statusLine = statusLine
+                        )
+                    )
+                }
+                if (now - lastNotifUpdate >= 500L) {
                     lastNotifUpdate = now
-                    val pct = if (progress >= 0f) progress.toInt().coerceIn(0, 100) else -1
                     val title = if (pct >= 0) "Đang tải ($pct%)" else "Đang xử lý..."
                     updateProgressNotification(title, statusLine, pct)
                 }

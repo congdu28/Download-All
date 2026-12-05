@@ -8,6 +8,8 @@ import android.os.Build
 import android.util.LruCache
 import android.util.Size
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.min
@@ -29,6 +31,9 @@ object LibraryThumbnailCache {
         }
     }
     private val techInfoCache = LruCache<String, MediaTechInfo>(160)
+
+    // Cap concurrent MediaMetadataRetriever/video frame decodes to 2 so fast scrolling never spikes CPU/thermals
+    private val decodeSemaphore = Semaphore(permits = 2)
 
     fun evict(uriString: String) {
         cache.remove(uriString)
@@ -60,11 +65,14 @@ object LibraryThumbnailCache {
         val key = item.uri.toString()
         techInfoCache.get(key)?.let { return it }
 
-        val info = withContext(Dispatchers.IO) {
-            when (item.kind) {
-                SavedMediaKind.IMAGE -> extractImageQuality(context, item)
-                SavedMediaKind.VIDEO -> extractVideoTechInfo(context, item)
-                SavedMediaKind.AUDIO -> extractAudioTechInfo(context, item)
+        val info = decodeSemaphore.withPermit {
+            techInfoCache.get(key)?.let { return@withPermit it }
+            withContext(Dispatchers.IO) {
+                when (item.kind) {
+                    SavedMediaKind.IMAGE -> extractImageQuality(context, item)
+                    SavedMediaKind.VIDEO -> extractVideoTechInfo(context, item)
+                    SavedMediaKind.AUDIO -> extractAudioTechInfo(context, item)
+                }
             }
         }
         techInfoCache.put(key, info)
@@ -153,11 +161,14 @@ object LibraryThumbnailCache {
         val key = item.uri.toString()
         cache.get(key)?.let { return it }
 
-        val loaded = withContext(Dispatchers.IO) {
-            when (item.kind) {
-                SavedMediaKind.IMAGE -> loadImageThumb(context, item)
-                SavedMediaKind.VIDEO -> loadVideoThumb(context, item)
-                SavedMediaKind.AUDIO -> loadAudioThumb(context, item)
+        val loaded = decodeSemaphore.withPermit {
+            cache.get(key)?.let { return@withPermit it }
+            withContext(Dispatchers.IO) {
+                when (item.kind) {
+                    SavedMediaKind.IMAGE -> loadImageThumb(context, item)
+                    SavedMediaKind.VIDEO -> loadVideoThumb(context, item)
+                    SavedMediaKind.AUDIO -> loadAudioThumb(context, item)
+                }
             }
         }
         if (loaded != null) {

@@ -180,9 +180,7 @@ fun MainScreen(
     var selectedImageUrls by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     val engineState by DownloadAllApp.engineState.collectAsStateWithLifecycle()
-    val downloadState by DownloadStateHolder.state.collectAsStateWithLifecycle()
     val libraryRefreshSignal by DownloadStateHolder.libraryRefreshSignal.collectAsStateWithLifecycle()
-    val musicState by MusicPlayerController.state.collectAsStateWithLifecycle()
     val isInSystemPip by PipVideoBridge.isInSystemPip.collectAsStateWithLifecycle()
 
     var libraryItems by remember { mutableStateOf<List<DownloadedMediaItem>>(emptyList()) }
@@ -513,22 +511,11 @@ fun MainScreen(
             },
             bottomBar = {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    AnimatedVisibility(
-                        visible = musicState.hasActiveTrack && !showFullMusicPlayer,
-                        enter = fadeIn() + expandVertically(),
-                        exit = fadeOut() + shrinkVertically()
-                    ) {
-                        MusicMiniPlayerBar(
-                            state = musicState,
-                            onExpand = { showFullMusicPlayer = true },
-                            onTogglePlayPause = { MusicPlayerController.togglePlayPause(context) },
-                            onNext = { MusicPlayerController.next(context) },
-                            onClose = {
-                                showFullMusicPlayer = false
-                                MusicPlayerController.stop(context)
-                            }
-                        )
-                    }
+                    MusicMiniPlayerHost(
+                        showFullMusicPlayer = showFullMusicPlayer,
+                        onExpand = { showFullMusicPlayer = true },
+                        onClose = { showFullMusicPlayer = false }
+                    )
                     NavigationBar {
                         NavigationBarItem(
                             selected = selectedTab == 0,
@@ -616,7 +603,6 @@ fun MainScreen(
                             hasCookies = savedCookieDomains.isNotEmpty(),
                             storageSettings = storageSettings,
                             engineState = engineState,
-                            downloadState = downloadState,
                             onStartDownload = {
                                 val cleaned = MainActivity.extractFirstUrl(urlInput)
                                 if (cleaned.isBlank() || (!cleaned.startsWith("http://") && !cleaned.startsWith("https://"))) {
@@ -752,9 +738,8 @@ fun MainScreen(
         }
 
         // Full-screen Real Music Player (backed by MusicPlaybackService + AudioFocus + MediaSession)
-        if (!isInSystemPip && showFullMusicPlayer && musicState.hasActiveTrack) {
-            FullMusicPlayerOverlay(
-                state = musicState,
+        if (!isInSystemPip && showFullMusicPlayer) {
+            FullMusicPlayerHost(
                 onMinimize = { showFullMusicPlayer = false },
                 onShare = shareMediaItem,
                 onOpenExternal = openExternalApp
@@ -880,7 +865,6 @@ private fun DownloadTab(
     hasCookies: Boolean,
     storageSettings: StorageSettings,
     engineState: EngineState,
-    downloadState: DownloadTaskState,
     onStartDownload: () -> Unit,
     onCancelDownload: () -> Unit,
     onOpenLibrary: () -> Unit,
@@ -891,7 +875,6 @@ private fun DownloadTab(
     val clipboard = LocalClipboardManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val searchScope = rememberCoroutineScope()
-    val isRunning = downloadState is DownloadTaskState.Running
     val isEngineReady = engineState is EngineState.Ready
     val detectedPlatform = remember(urlInput) { DetectedPlatform.detectFromUrl(urlInput) }
     val hasValidUrl = remember(urlInput) {
@@ -1486,93 +1469,18 @@ private fun DownloadTab(
                     }
                 }
 
-                // Primary CTA Button inside the card for tight visual hierarchy
-                if (isRunning) {
-                    Button(
-                        onClick = onCancelDownload,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(52.dp),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                    ) {
-                        Icon(Icons.Default.Close, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Hủy tải xuống", fontWeight = FontWeight.Bold)
-                    }
-                } else {
-                    val selectedImgCount = galleryUrls.count { it in selectedImageUrls }
-                    val canStart = (isEngineReady || mediaType == MediaType.IMAGE) &&
-                        urlInput.isNotBlank() &&
-                        !(mediaType == MediaType.IMAGE && galleryUrls.isNotEmpty() && selectedImgCount == 0)
-
-                    val btnBrush = if (canStart) {
-                        Brush.horizontalGradient(
-                            when (mediaType) {
-                                MediaType.VIDEO -> listOf(BrandCyan, BrandBlue, BrandViolet)
-                                MediaType.AUDIO -> listOf(BrandViolet, BrandPink)
-                                MediaType.IMAGE -> listOf(BrandEmerald, BrandCyan)
-                            }
-                        )
-                    } else {
-                        Brush.horizontalGradient(
-                            listOf(
-                                MaterialTheme.colorScheme.surfaceVariant,
-                                MaterialTheme.colorScheme.surfaceVariant
-                            )
-                        )
-                    }
-
-                    val ctaText = when (mediaType) {
-                        MediaType.VIDEO -> "Tải Video (${videoQuality.label})"
-                        MediaType.AUDIO -> "Tải Nhạc ngay"
-                        MediaType.IMAGE -> when {
-                            galleryUrls.size > 1 && selectedImgCount > 0 -> "Tải $selectedImgCount/${galleryUrls.size} ảnh đã chọn"
-                            galleryUrls.size > 1 -> "Hãy chọn ít nhất 1 ảnh"
-                            else -> "Tải Ảnh ngay"
-                        }
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(52.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(btnBrush)
-                            .clickable(enabled = canStart, onClick = onStartDownload),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (!isEngineReady && mediaType != MediaType.IMAGE && engineState is EngineState.Initializing) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    strokeWidth = 2.dp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Spacer(Modifier.width(10.dp))
-                                Text(
-                                    "Đang khởi tạo lõi tải...",
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = AppVectorIcons.Download,
-                                    contentDescription = null,
-                                    tint = if (canStart) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = ctaText,
-                                    color = if (canStart) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                    }
-                }
+                // Primary CTA Button inside the card (isolated state collector so progress ticks never recompose DownloadTab!)
+                DownloadPrimaryActionButton(
+                    mediaType = mediaType,
+                    videoQuality = videoQuality,
+                    galleryCount = galleryUrls.size,
+                    selectedImgCount = galleryUrls.count { it in selectedImageUrls },
+                    isEngineReady = isEngineReady,
+                    engineState = engineState,
+                    hasUrlInput = urlInput.isNotBlank(),
+                    onStartDownload = onStartDownload,
+                    onCancelDownload = onCancelDownload
+                )
             }
         }
 
@@ -1596,9 +1504,8 @@ private fun DownloadTab(
             }
         }
 
-        // 5. Live Progress / Result Card
-        DownloadStatusCard(
-            state = downloadState,
+        // 5. Live Progress / Result Card (collects DownloadStateHolder.state locally!)
+        DownloadStatusCardHost(
             onOpenLibrary = onOpenLibrary,
             onPlayLatest = onPlayLatestDownloaded
         )
@@ -1853,10 +1760,10 @@ private fun SearchResultRow(
                     .background(MaterialTheme.colorScheme.surfaceVariant),
                 contentAlignment = Alignment.Center
             ) {
-                val bmp = thumb
-                if (bmp != null) {
+                val thumbImg = remember(thumb) { thumb?.asImageBitmap() }
+                if (thumbImg != null) {
                     Image(
-                        bitmap = bmp.asImageBitmap(),
+                        bitmap = thumbImg,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
@@ -2135,10 +2042,10 @@ private fun SelectablePhotoTile(
             )
             .clickable(onClick = onClick)
     ) {
-        val bmp = bitmap
-        if (bmp != null) {
+        val photoImg = remember(bitmap) { bitmap?.asImageBitmap() }
+        if (photoImg != null) {
             Image(
-                bitmap = bmp.asImageBitmap(),
+                bitmap = photoImg,
                 contentDescription = "Ảnh $index",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
@@ -2291,8 +2198,9 @@ private fun LinkPreviewCard(
                                 .clickable(enabled = canStreamPreview, onClick = onPreviewPlay),
                             contentAlignment = Alignment.Center
                         ) {
+                            val previewImg = remember(thumbBitmap) { thumbBitmap.asImageBitmap() }
                             Image(
-                                bitmap = thumbBitmap.asImageBitmap(),
+                                bitmap = previewImg,
                                 contentDescription = "Ảnh xem trước",
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
@@ -2394,6 +2302,163 @@ private fun OptionSwitchRow(
         }
         Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
+}
+
+@Composable
+private fun MusicMiniPlayerHost(
+    showFullMusicPlayer: Boolean,
+    onExpand: () -> Unit,
+    onClose: () -> Unit
+) {
+    val context = LocalContext.current
+    val musicState by MusicPlayerController.state.collectAsStateWithLifecycle()
+    AnimatedVisibility(
+        visible = musicState.hasActiveTrack && !showFullMusicPlayer,
+        enter = fadeIn() + expandVertically(),
+        exit = fadeOut() + shrinkVertically()
+    ) {
+        MusicMiniPlayerBar(
+            state = musicState,
+            onExpand = onExpand,
+            onTogglePlayPause = { MusicPlayerController.togglePlayPause(context) },
+            onNext = { MusicPlayerController.next(context) },
+            onClose = {
+                onClose()
+                MusicPlayerController.stop(context)
+            }
+        )
+    }
+}
+
+@Composable
+private fun FullMusicPlayerHost(
+    onMinimize: () -> Unit,
+    onShare: (DownloadedMediaItem) -> Unit,
+    onOpenExternal: (DownloadedMediaItem) -> Unit
+) {
+    val musicState by MusicPlayerController.state.collectAsStateWithLifecycle()
+    if (musicState.hasActiveTrack) {
+        FullMusicPlayerOverlay(
+            state = musicState,
+            onMinimize = onMinimize,
+            onShare = onShare,
+            onOpenExternal = onOpenExternal
+        )
+    }
+}
+
+@Composable
+private fun DownloadPrimaryActionButton(
+    mediaType: MediaType,
+    videoQuality: VideoQuality,
+    galleryCount: Int,
+    selectedImgCount: Int,
+    isEngineReady: Boolean,
+    engineState: EngineState,
+    hasUrlInput: Boolean,
+    onStartDownload: () -> Unit,
+    onCancelDownload: () -> Unit
+) {
+    val downloadState by DownloadStateHolder.state.collectAsStateWithLifecycle()
+    val isRunning = downloadState is DownloadTaskState.Running
+    if (isRunning) {
+        Button(
+            onClick = onCancelDownload,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp),
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+        ) {
+            Icon(Icons.Default.Close, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text("Hủy tải xuống", fontWeight = FontWeight.Bold)
+        }
+    } else {
+        val canStart = (isEngineReady || mediaType == MediaType.IMAGE) &&
+            hasUrlInput &&
+            !(mediaType == MediaType.IMAGE && galleryCount > 0 && selectedImgCount == 0)
+
+        val btnBrush = if (canStart) {
+            Brush.horizontalGradient(
+                when (mediaType) {
+                    MediaType.VIDEO -> listOf(BrandCyan, BrandBlue, BrandViolet)
+                    MediaType.AUDIO -> listOf(BrandViolet, BrandPink)
+                    MediaType.IMAGE -> listOf(BrandEmerald, BrandCyan)
+                }
+            )
+        } else {
+            Brush.horizontalGradient(
+                listOf(
+                    MaterialTheme.colorScheme.surfaceVariant,
+                    MaterialTheme.colorScheme.surfaceVariant
+                )
+            )
+        }
+
+        val ctaText = when (mediaType) {
+            MediaType.VIDEO -> "Tải Video (${videoQuality.label})"
+            MediaType.AUDIO -> "Tải Nhạc ngay"
+            MediaType.IMAGE -> when {
+                galleryCount > 1 && selectedImgCount > 0 -> "Tải $selectedImgCount/$galleryCount ảnh đã chọn"
+                galleryCount > 1 -> "Hãy chọn ít nhất 1 ảnh"
+                else -> "Tải Ảnh ngay"
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(btnBrush)
+                .clickable(enabled = canStart, onClick = onStartDownload),
+            contentAlignment = Alignment.Center
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (!isEngineReady && mediaType != MediaType.IMAGE && engineState is EngineState.Initializing) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        "Đang khởi tạo lõi tải...",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                } else {
+                    Icon(
+                        imageVector = AppVectorIcons.Download,
+                        contentDescription = null,
+                        tint = if (canStart) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = ctaText,
+                        color = if (canStart) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DownloadStatusCardHost(
+    onOpenLibrary: () -> Unit,
+    onPlayLatest: () -> Unit
+) {
+    val downloadState by DownloadStateHolder.state.collectAsStateWithLifecycle()
+    DownloadStatusCard(
+        state = downloadState,
+        onOpenLibrary = onOpenLibrary,
+        onPlayLatest = onPlayLatest
+    )
 }
 
 @Composable

@@ -3,11 +3,14 @@ package com.congdu.downloadall.data
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.util.LruCache
 import com.congdu.downloadall.DownloadAllApp
 import com.congdu.downloadall.EngineState
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -29,6 +32,14 @@ object LinkPreviewFetcher {
 
     private const val DESKTOP_UA =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
+    // Byte-aware 6 MB LRU cache + max-4 concurrency limiter so Search & Photo Grids never re-fetch or spike 30 HTTP sockets
+    private val remoteThumbCache = object : LruCache<String, Bitmap>(6 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int {
+            return (value.allocationByteCount / 1024).coerceAtLeast(1)
+        }
+    }
+    private val thumbFetchSemaphore = Semaphore(permits = 4)
     private const val CRAWLER_UA =
         "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)"
 
@@ -422,10 +433,20 @@ object LinkPreviewFetcher {
         )
     }
 
-    suspend fun loadThumbnail(context: Context, imageUrl: String, maxWidth: Int = 360): Bitmap? =
-        withContext(Dispatchers.IO) {
-            downloadBitmap(context, imageUrl, maxWidth)
+    suspend fun loadThumbnail(context: Context, imageUrl: String, maxWidth: Int = 360): Bitmap? {
+        val cacheKey = "$maxWidth|$imageUrl"
+        remoteThumbCache.get(cacheKey)?.let { return it }
+        return thumbFetchSemaphore.withPermit {
+            remoteThumbCache.get(cacheKey)?.let { return@withPermit it }
+            val loaded = withContext(Dispatchers.IO) {
+                downloadBitmap(context, imageUrl, maxWidth)
+            }
+            if (loaded != null) {
+                remoteThumbCache.put(cacheKey, loaded)
+            }
+            loaded
         }
+    }
 
     fun detectSourceLabel(url: String): String {
         val lower = url.lowercase()

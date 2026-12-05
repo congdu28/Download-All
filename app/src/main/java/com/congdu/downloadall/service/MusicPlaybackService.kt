@@ -37,6 +37,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -59,13 +62,11 @@ data class MusicPlayerState(
     val albumArt: Bitmap? = null,
     val isPlaying: Boolean = false,
     val isPreparing: Boolean = false,
-    val positionMs: Int = 0,
     val durationMs: Int = 0,
     val shuffleEnabled: Boolean = false,
     val repeatMode: RepeatMode = RepeatMode.OFF,
     val playbackSpeed: Float = 1.0f,
     val hiFiBoostEnabled: Boolean = true,
-    val sleepTimerRemainingSec: Long = 0L,
     val errorMessage: String? = null
 ) {
     val currentItem: DownloadedMediaItem?
@@ -79,6 +80,16 @@ object MusicPlayerController {
     private val _state = MutableStateFlow(MusicPlayerState())
     val state: StateFlow<MusicPlayerState> = _state.asStateFlow()
 
+    // Isolated high-frequency flows so progress & timer ticks NEVER recompose MainScreen or heavy player UI!
+    private val _positionMs = MutableStateFlow(0)
+    val positionMs: StateFlow<Int> = _positionMs.asStateFlow()
+
+    private val _sleepTimerRemainingSec = MutableStateFlow(0L)
+    val sleepTimerRemainingSec: StateFlow<Long> = _sleepTimerRemainingSec.asStateFlow()
+
+    internal val positionSubscriberCount: StateFlow<Int>
+        get() = _positionMs.subscriptionCount
+
     @Volatile
     internal var pendingPlaylist: List<DownloadedMediaItem> = emptyList()
 
@@ -89,8 +100,18 @@ object MusicPlayerController {
         _state.update(transform)
     }
 
+    internal fun updatePositionMs(posMs: Int) {
+        _positionMs.value = posMs.coerceAtLeast(0)
+    }
+
+    internal fun updateSleepTimerRemainingSec(sec: Long) {
+        _sleepTimerRemainingSec.value = sec.coerceAtLeast(0L)
+    }
+
     internal fun reset() {
         _state.value = MusicPlayerState()
+        _positionMs.value = 0
+        _sleepTimerRemainingSec.value = 0L
     }
 
     fun playPlaylist(context: Context, playlist: List<DownloadedMediaItem>, startIndex: Int) {
@@ -133,7 +154,7 @@ object MusicPlayerController {
 
     fun seekBy(context: Context, deltaMs: Int) {
         val cur = _state.value
-        val target = (cur.positionMs + deltaMs).coerceIn(0, cur.durationMs.coerceAtLeast(0))
+        val target = (_positionMs.value + deltaMs).coerceIn(0, cur.durationMs.coerceAtLeast(0))
         seekTo(context, target)
     }
 
@@ -185,6 +206,7 @@ class MusicPlaybackService : Service() {
     private var resumeOnFocusGain = false
     private var hasAudioFocus = false
     private var isNoisyReceiverRegistered = false
+    private var hasModifiedPlaybackSpeed = false
 
     private val noisyReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -357,11 +379,11 @@ class MusicPlaybackService : Service() {
                 albumArt = null,
                 isPlaying = false,
                 isPreparing = true,
-                positionMs = 0,
                 durationMs = 0,
                 errorMessage = null
             )
         }
+        MusicPlayerController.updatePositionMs(0)
         updateMediaSessionMetadata()
         updateMediaSessionState()
         updateNotification()
@@ -392,6 +414,7 @@ class MusicPlaybackService : Service() {
 
         val mp = MediaPlayer()
         mediaPlayer = mp
+        hasModifiedPlaybackSpeed = false
         runCatching {
             mp.setAudioAttributes(
                 AudioAttributes.Builder()
@@ -402,15 +425,18 @@ class MusicPlaybackService : Service() {
             mp.setDataSource(applicationContext, item.uri)
             mp.setOnPreparedListener { player ->
                 val dur = player.duration.coerceAtLeast(0)
+                MusicPlayerController.updatePositionMs(0)
                 MusicPlayerController.updateState {
                     it.copy(
                         isPreparing = false,
                         durationMs = dur,
-                        positionMs = 0,
                         isPlaying = true
                     )
                 }
-                applyPlaybackSpeed(MusicPlayerController.state.value.playbackSpeed)
+                val speed = MusicPlayerController.state.value.playbackSpeed
+                if (speed != 1.0f) {
+                    applyPlaybackSpeed(speed)
+                }
                 applyHiFiAudioEffects(MusicPlayerController.state.value.hiFiBoostEnabled)
                 player.start()
                 startProgressLoop()
@@ -455,7 +481,8 @@ class MusicPlaybackService : Service() {
                     mediaPlayer?.seekTo(0)
                     mediaPlayer?.start()
                 }
-                MusicPlayerController.updateState { it.copy(positionMs = 0, isPlaying = true) }
+                MusicPlayerController.updatePositionMs(0)
+                MusicPlayerController.updateState { it.copy(isPlaying = true) }
                 updateMediaSessionState()
             }
 
@@ -481,10 +508,12 @@ class MusicPlaybackService : Service() {
 
             else -> {
                 // Reached end of playlist with Repeat OFF
+                MusicPlayerController.updatePositionMs(st.durationMs)
                 MusicPlayerController.updateState {
-                    it.copy(isPlaying = false, positionMs = it.durationMs)
+                    it.copy(isPlaying = false)
                 }
                 stopProgressLoop()
+                setAudioEffectsActive(false)
                 updateMediaSessionState()
                 updateNotification()
                 return
@@ -497,7 +526,9 @@ class MusicPlaybackService : Service() {
         val st = MusicPlayerController.state.value
         if (st.playlist.isEmpty()) return
         // Like real music players: if >3 seconds in, restart current song; otherwise go to previous song
-        if (st.positionMs > 3000) {
+        val currentPos = runCatching { mediaPlayer?.currentPosition }.getOrNull()
+            ?: MusicPlayerController.positionMs.value
+        if (currentPos > 3000) {
             seekToPosition(0)
             return
         }
@@ -516,9 +547,16 @@ class MusicPlaybackService : Service() {
         runCatching {
             mp.setVolume(1.0f, 1.0f)
             mp.start()
-            applyPlaybackSpeed(MusicPlayerController.state.value.playbackSpeed)
-            if (MusicPlayerController.state.value.hiFiBoostEnabled && bassBoost == null && loudnessEnhancer == null) {
-                applyHiFiAudioEffects(true)
+            val speed = MusicPlayerController.state.value.playbackSpeed
+            if (speed != 1.0f || hasModifiedPlaybackSpeed) {
+                applyPlaybackSpeed(speed)
+            }
+            if (MusicPlayerController.state.value.hiFiBoostEnabled) {
+                if (bassBoost == null && loudnessEnhancer == null) {
+                    applyHiFiAudioEffects(true)
+                } else {
+                    setAudioEffectsActive(true)
+                }
             }
             MusicPlayerController.updateState { it.copy(isPlaying = true) }
             startProgressLoop()
@@ -531,12 +569,17 @@ class MusicPlaybackService : Service() {
         if (userInitiated) {
             resumeOnFocusGain = false
         }
+        val pos = runCatching { mediaPlayer?.currentPosition }.getOrNull()
         runCatching {
             if (mediaPlayer?.isPlaying == true) {
                 mediaPlayer?.pause()
             }
         }
         stopProgressLoop()
+        setAudioEffectsActive(false)
+        if (pos != null) {
+            MusicPlayerController.updatePositionMs(pos)
+        }
         MusicPlayerController.updateState { it.copy(isPlaying = false) }
         updateMediaSessionState()
         updateNotification()
@@ -546,17 +589,19 @@ class MusicPlaybackService : Service() {
         val dur = MusicPlayerController.state.value.durationMs
         val clamped = posMs.coerceIn(0, dur.coerceAtLeast(0))
         runCatching { mediaPlayer?.seekTo(clamped) }
-        MusicPlayerController.updateState { it.copy(positionMs = clamped) }
+        MusicPlayerController.updatePositionMs(clamped)
         updateMediaSessionState()
     }
 
     private fun applyPlaybackSpeed(speed: Float) {
         val mp = mediaPlayer ?: return
+        if (speed == 1.0f && !hasModifiedPlaybackSpeed) return
         runCatching {
             val wasPlaying = mp.isPlaying
             val params = mp.playbackParams
             params.speed = speed
             mp.playbackParams = params
+            hasModifiedPlaybackSpeed = (speed != 1.0f)
             if (!wasPlaying && mp.isPlaying) {
                 mp.pause()
             }
@@ -566,16 +611,16 @@ class MusicPlaybackService : Service() {
     private fun startSleepTimer(minutes: Int) {
         sleepTimerJob?.cancel()
         if (minutes <= 0) {
-            MusicPlayerController.updateState { it.copy(sleepTimerRemainingSec = 0L) }
+            MusicPlayerController.updateSleepTimerRemainingSec(0L)
             return
         }
         var remaining = minutes * 60L
-        MusicPlayerController.updateState { it.copy(sleepTimerRemainingSec = remaining) }
+        MusicPlayerController.updateSleepTimerRemainingSec(remaining)
         sleepTimerJob = serviceScope.launch {
             while (remaining > 0L && isActive) {
                 delay(1000L)
                 remaining--
-                MusicPlayerController.updateState { it.copy(sleepTimerRemainingSec = remaining) }
+                MusicPlayerController.updateSleepTimerRemainingSec(remaining)
             }
             if (remaining <= 0L) {
                 pausePlayback(userInitiated = true)
@@ -586,14 +631,23 @@ class MusicPlaybackService : Service() {
     private fun startProgressLoop() {
         progressJob?.cancel()
         progressJob = serviceScope.launch {
-            while (isActive) {
-                val mp = mediaPlayer
-                if (mp != null && runCatching { mp.isPlaying }.getOrDefault(false)) {
-                    val pos = runCatching { mp.currentPosition }.getOrDefault(0).coerceAtLeast(0)
-                    MusicPlayerController.updateState { it.copy(positionMs = pos) }
+            // Only poll MediaPlayer while an active UI collector is observing (0 CPU wakeups when screen off / background!)
+            MusicPlayerController.positionSubscriberCount
+                .map { it > 0 }
+                .distinctUntilChanged()
+                .collectLatest { hasObservers ->
+                    if (!hasObservers) return@collectLatest
+                    while (isActive) {
+                        val mp = mediaPlayer
+                        if (mp != null && runCatching { mp.isPlaying }.getOrDefault(false)) {
+                            val pos = runCatching { mp.currentPosition }.getOrDefault(0).coerceAtLeast(0)
+                            MusicPlayerController.updatePositionMs(pos)
+                        } else {
+                            break
+                        }
+                        delay(500L)
+                    }
                 }
-                delay(300L)
-            }
         }
     }
 
@@ -653,9 +707,11 @@ class MusicPlaybackService : Service() {
             PlaybackState.ACTION_SEEK_TO or
             PlaybackState.ACTION_STOP
 
+        val currentPos = runCatching { mediaPlayer?.currentPosition }.getOrNull()
+            ?: MusicPlayerController.positionMs.value
         val pbState = PlaybackState.Builder()
             .setActions(actions)
-            .setState(playbackStateCode, st.positionMs.toLong(), if (st.isPlaying) st.playbackSpeed else 0f)
+            .setState(playbackStateCode, currentPos.toLong(), if (st.isPlaying) st.playbackSpeed else 0f)
             .build()
         mediaSession.setPlaybackState(pbState)
     }
@@ -829,6 +885,11 @@ class MusicPlaybackService : Service() {
                 this.enabled = true
             }
         }
+    }
+
+    private fun setAudioEffectsActive(active: Boolean) {
+        runCatching { bassBoost?.enabled = active }
+        runCatching { loudnessEnhancer?.enabled = active }
     }
 
     private fun releaseAudioEffects() {

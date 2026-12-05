@@ -1,6 +1,6 @@
 package com.congdu.downloadall.ui
 
-import android.os.Build
+import android.graphics.Bitmap
 import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
@@ -51,15 +51,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
@@ -71,6 +72,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.util.Locale
 import com.congdu.downloadall.data.DownloadedMediaItem
 import com.congdu.downloadall.service.MusicPlayerController
@@ -333,10 +337,7 @@ fun MusicMiniPlayerBar(
     val primaryText = if (isDark) Color.White else Color(0xFF0F172A)
     val secondaryText = if (isDark) Color.White.copy(alpha = 0.68f) else Color(0xFF475569)
     val trackBg = if (isDark) Color.White.copy(alpha = 0.14f) else Color(0xFFE2E8F0)
-
-    val progress = if (state.durationMs > 0) {
-        (state.positionMs.toFloat() / state.durationMs.toFloat()).coerceIn(0f, 1f)
-    } else 0f
+    val artBitmap = remember(state.albumArt) { state.albumArt?.asImageBitmap() }
 
     Surface(
         modifier = modifier
@@ -349,14 +350,7 @@ fun MusicMiniPlayerBar(
         color = containerColor
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            LinearProgressIndicator(
-                progress = { progress },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(2.5.dp),
-                color = BrandPink,
-                trackColor = trackBg
-            )
+            MusicMiniProgressBar(durationMs = state.durationMs, trackBg = trackBg)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -370,10 +364,9 @@ fun MusicMiniPlayerBar(
                         .background(Brush.linearGradient(listOf(BrandViolet, BrandPink))),
                     contentAlignment = Alignment.Center
                 ) {
-                    val art = state.albumArt
-                    if (art != null) {
+                    if (artBitmap != null) {
                         Image(
-                            bitmap = art.asImageBitmap(),
+                            bitmap = artBitmap,
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
@@ -397,7 +390,8 @@ fun MusicMiniPlayerBar(
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
-                        modifier = Modifier.basicMarquee()
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = if (state.isPlaying) Modifier.basicMarquee() else Modifier
                     )
                     Text(
                         text = state.artist.ifBlank { "Download All" },
@@ -457,17 +451,9 @@ fun FullMusicPlayerOverlay(
         return
     }
 
-    var isSeeking by remember { mutableStateOf(false) }
-    var sliderPos by remember { mutableIntStateOf(state.positionMs) }
     var showSpeedDialog by remember { mutableStateOf(false) }
     var showTimerDialog by remember { mutableStateOf(false) }
     var showQueueDialog by remember { mutableStateOf(false) }
-
-    LaunchedEffect(state.positionMs, isSeeking) {
-        if (!isSeeking) {
-            sliderPos = state.positionMs
-        }
-    }
 
     BackHandler { onMinimize() }
 
@@ -579,64 +565,64 @@ fun FullMusicPlayerOverlay(
     val glassSurface = if (isDark) Color.White.copy(alpha = 0.11f) else Color(0xFF0F172A).copy(alpha = 0.07f)
     val inactiveIcon = if (isDark) Color.White.copy(alpha = 0.5f) else Color(0xFF64748B)
     val sliderTrackInactive = if (isDark) Color.White.copy(alpha = 0.24f) else Color(0xFFCBD5E1)
+    val art = state.albumArt
+    val artBitmap = remember(art) { art?.asImageBitmap() }
+    val blurredBackdrop by produceState<ImageBitmap?>(initialValue = null, key1 = art) {
+        value = if (art != null) {
+            withContext(Dispatchers.Default) { createSoftBlurredBackdrop(art)?.asImageBitmap() }
+        } else {
+            null
+        }
+    }
+    val scrimBrush = remember(isDark) {
+        if (isDark) {
+            Brush.verticalGradient(
+                colorStops = arrayOf(
+                    0.0f to Color(0x99080A14),
+                    0.45f to Color(0xBD0A0D19),
+                    0.78f to Color(0xE8070911),
+                    1.0f to Color(0xFA05070D)
+                )
+            )
+        } else {
+            Brush.verticalGradient(
+                colorStops = arrayOf(
+                    0.0f to Color(0xCCEEF4FB),
+                    0.45f to Color(0xE0F4F7FC),
+                    0.78f to Color(0xF2F8FAFC),
+                    1.0f to Color(0xFCFFFFFF)
+                )
+            )
+        }
+    }
+    val fallbackBgBrush = remember(isDark) {
+        if (isDark) {
+            Brush.verticalGradient(listOf(Color(0xFF231144), Color(0xFF111827), Color(0xFF060810)))
+        } else {
+            Brush.verticalGradient(listOf(Color(0xFFEDE9FE), Color(0xFFF3F6FC), Color(0xFFFFFFFF)))
+        }
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Layer 1: Full-bleed Blurred Thumbnail Background (adapts beautifully to Dark & Light Mode!)
-        val art = state.albumArt
-        if (art != null) {
-            val blurModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                Modifier
-                    .fillMaxSize()
-                    .blur(32.dp)
-            } else {
-                Modifier.fillMaxSize()
-            }
+        // Layer 1: Pre-blurred lightweight bitmap backdrop (ZERO runtime GPU RenderEffect blur cost!)
+        val bgImg = blurredBackdrop ?: artBitmap
+        if (bgImg != null) {
             Image(
-                bitmap = art.asImageBitmap(),
+                bitmap = bgImg,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = blurModifier
+                modifier = Modifier.fillMaxSize()
             )
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(
-                        if (isDark) {
-                            Brush.verticalGradient(
-                                colorStops = arrayOf(
-                                    0.0f to Color(0x99080A14),
-                                    0.45f to Color(0xBD0A0D19),
-                                    0.78f to Color(0xE8070911),
-                                    1.0f to Color(0xFA05070D)
-                                )
-                            )
-                        } else {
-                            Brush.verticalGradient(
-                                colorStops = arrayOf(
-                                    0.0f to Color(0xCCEEF4FB),
-                                    0.45f to Color(0xE0F4F7FC),
-                                    0.78f to Color(0xF2F8FAFC),
-                                    1.0f to Color(0xFCFFFFFF)
-                                )
-                            )
-                        }
-                    )
+                    .background(scrimBrush)
             )
         } else {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(
-                        if (isDark) {
-                            Brush.verticalGradient(
-                                listOf(Color(0xFF231144), Color(0xFF111827), Color(0xFF060810))
-                            )
-                        } else {
-                            Brush.verticalGradient(
-                                listOf(Color(0xFFEDE9FE), Color(0xFFF3F6FC), Color(0xFFFFFFFF))
-                            )
-                        }
-                    )
+                    .background(fallbackBgBrush)
             )
         }
 
@@ -707,9 +693,9 @@ fun FullMusicPlayerOverlay(
                     .border(1.5.dp, if (isDark) Color.White.copy(alpha = 0.25f) else Color.White, RoundedCornerShape(26.dp)),
                 contentAlignment = Alignment.Center
             ) {
-                if (art != null) {
+                if (artBitmap != null) {
                     Image(
-                        bitmap = art.asImageBitmap(),
+                        bitmap = artBitmap,
                         contentDescription = "Ảnh bìa bài hát",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
@@ -735,9 +721,10 @@ fun FullMusicPlayerOverlay(
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.ExtraBold,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .basicMarquee()
+                        .then(if (state.isPlaying) Modifier.basicMarquee() else Modifier)
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -767,52 +754,11 @@ fun FullMusicPlayerOverlay(
                     }
                 }
 
-                if (state.playbackSpeed != 1.0f || state.sleepTimerRemainingSec > 0L || state.hiFiBoostEnabled) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (state.hiFiBoostEnabled) {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = BrandViolet.copy(alpha = 0.2f)
-                            ) {
-                                Text(
-                                    text = "Hi-Fi Boost",
-                                    color = if (isDark) BrandPink else BrandViolet,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                )
-                            }
-                        }
-                        if (state.playbackSpeed != 1.0f) {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = BrandCyan.copy(alpha = 0.2f)
-                            ) {
-                                Text(
-                                    text = "Tốc độ ${formatSpeedLabel(state.playbackSpeed)}",
-                                    color = if (isDark) BrandCyan else Color(0xFF0284C7),
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                )
-                            }
-                        }
-                        if (state.sleepTimerRemainingSec > 0L) {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = BrandEmerald.copy(alpha = 0.2f)
-                            ) {
-                                Text(
-                                    text = "Tắt sau ${formatSeconds(state.sleepTimerRemainingSec)}",
-                                    color = if (isDark) BrandEmerald else Color(0xFF059669),
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                )
-                            }
-                        }
-                    }
-                }
+                MusicStatusBadgesRow(
+                    hiFiBoostEnabled = state.hiFiBoostEnabled,
+                    playbackSpeed = state.playbackSpeed,
+                    isDark = isDark
+                )
 
                 state.errorMessage?.let { err ->
                     Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
@@ -824,32 +770,13 @@ fun FullMusicPlayerOverlay(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                val safeDuration = state.durationMs.coerceAtLeast(1)
-                Slider(
-                    value = sliderPos.coerceIn(0, safeDuration).toFloat(),
-                    onValueChange = {
-                        isSeeking = true
-                        sliderPos = it.toInt()
-                    },
-                    onValueChangeFinished = {
-                        MusicPlayerController.seekTo(context, sliderPos)
-                        isSeeking = false
-                    },
-                    valueRange = 0f..safeDuration.toFloat(),
-                    colors = SliderDefaults.colors(
-                        thumbColor = if (isDark) Color.White else BrandViolet,
-                        activeTrackColor = BrandPink,
-                        inactiveTrackColor = sliderTrackInactive
-                    )
+                MusicFullSeekSection(
+                    durationMs = state.durationMs,
+                    isDark = isDark,
+                    primaryText = primaryText,
+                    secondaryText = secondaryText,
+                    sliderTrackInactive = sliderTrackInactive
                 )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(formatMillis(sliderPos), color = primaryText, fontSize = 12.sp)
-                    Text(formatMillis(state.durationMs), color = secondaryText, fontSize = 12.sp)
-                }
 
                 // Transport Row: Shuffle | Prev | Play/Pause | Next | Repeat
                 Row(
@@ -961,10 +888,7 @@ fun FullMusicPlayerOverlay(
                             onClick = { showSpeedDialog = true }
                         )
 
-                        PlayerToolPill(
-                            icon = AppVectorIcons.Timer,
-                            label = if (state.sleepTimerRemainingSec > 0L) formatSeconds(state.sleepTimerRemainingSec) else "Hẹn giờ",
-                            active = state.sleepTimerRemainingSec > 0L,
+                        MusicSleepTimerPill(
                             isDark = isDark,
                             onClick = { showTimerDialog = true }
                         )
@@ -1030,3 +954,204 @@ private fun formatSeconds(secTotal: Long): String {
     val sec = secTotal % 60
     return "%02d:%02d".format(min, sec)
 }
+
+@Composable
+private fun MusicMiniProgressBar(
+    durationMs: Int,
+    trackBg: Color
+) {
+    val positionMs by MusicPlayerController.positionMs.collectAsStateWithLifecycle()
+    val progress = if (durationMs > 0) {
+        (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+    } else 0f
+    LinearProgressIndicator(
+        progress = { progress },
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(2.5.dp),
+        color = BrandPink,
+        trackColor = trackBg
+    )
+}
+
+@Composable
+private fun MusicFullSeekSection(
+    durationMs: Int,
+    isDark: Boolean,
+    primaryText: Color,
+    secondaryText: Color,
+    sliderTrackInactive: Color
+) {
+    val context = LocalContext.current
+    val livePositionMs by MusicPlayerController.positionMs.collectAsStateWithLifecycle()
+    var isSeeking by remember { mutableStateOf(false) }
+    var dragPos by remember { mutableIntStateOf(0) }
+    val displayPos = if (isSeeking) dragPos else livePositionMs
+    val safeDuration = durationMs.coerceAtLeast(1)
+
+    Slider(
+        value = displayPos.coerceIn(0, safeDuration).toFloat(),
+        onValueChange = {
+            isSeeking = true
+            dragPos = it.toInt()
+        },
+        onValueChangeFinished = {
+            MusicPlayerController.seekTo(context, dragPos)
+            isSeeking = false
+        },
+        valueRange = 0f..safeDuration.toFloat(),
+        colors = SliderDefaults.colors(
+            thumbColor = if (isDark) Color.White else BrandViolet,
+            activeTrackColor = BrandPink,
+            inactiveTrackColor = sliderTrackInactive
+        )
+    )
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(formatMillis(displayPos), color = primaryText, fontSize = 12.sp)
+        Text(formatMillis(durationMs), color = secondaryText, fontSize = 12.sp)
+    }
+}
+
+@Composable
+private fun MusicStatusBadgesRow(
+    hiFiBoostEnabled: Boolean,
+    playbackSpeed: Float,
+    isDark: Boolean
+) {
+    val sleepRemaining by MusicPlayerController.sleepTimerRemainingSec.collectAsStateWithLifecycle()
+    if (playbackSpeed != 1.0f || sleepRemaining > 0L || hiFiBoostEnabled) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (hiFiBoostEnabled) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = BrandViolet.copy(alpha = 0.2f)
+                ) {
+                    Text(
+                        text = "Hi-Fi Boost",
+                        color = if (isDark) BrandPink else BrandViolet,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
+            if (playbackSpeed != 1.0f) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = BrandCyan.copy(alpha = 0.2f)
+                ) {
+                    Text(
+                        text = "Tốc độ ${formatSpeedLabel(playbackSpeed)}",
+                        color = if (isDark) BrandCyan else Color(0xFF0284C7),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
+            if (sleepRemaining > 0L) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = BrandEmerald.copy(alpha = 0.2f)
+                ) {
+                    Text(
+                        text = "Tắt sau ${formatSeconds(sleepRemaining)}",
+                        color = if (isDark) BrandEmerald else Color(0xFF059669),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MusicSleepTimerPill(
+    isDark: Boolean,
+    onClick: () -> Unit
+) {
+    val sleepRemaining by MusicPlayerController.sleepTimerRemainingSec.collectAsStateWithLifecycle()
+    PlayerToolPill(
+        icon = AppVectorIcons.Timer,
+        label = if (sleepRemaining > 0L) formatSeconds(sleepRemaining) else "Hẹn giờ",
+        active = sleepRemaining > 0L,
+        isDark = isDark,
+        onClick = onClick
+    )
+}
+
+/**
+ * Creates a tiny pre-blurred backdrop bitmap ONCE per track (<1ms on CPU) so Compose draws
+ * a regular hardware-scaled image with ZERO per-frame GPU RenderEffect blur overhead.
+ */
+private fun createSoftBlurredBackdrop(source: Bitmap): Bitmap? = runCatching {
+    val targetW = 48
+    val targetH = ((source.height.toFloat() / source.width.coerceAtLeast(1)) * targetW)
+        .roundToInt()
+        .coerceIn(28, 72)
+    val small = Bitmap.createScaledBitmap(source, targetW, targetH, true)
+    val out = if (small.config == Bitmap.Config.ARGB_8888 && small.isMutable) {
+        small
+    } else {
+        small.copy(Bitmap.Config.ARGB_8888, true).also {
+            if (small !== source) small.recycle()
+        }
+    }
+    val w = out.width
+    val h = out.height
+    val pixels = IntArray(w * h)
+    val temp = IntArray(w * h)
+    out.getPixels(pixels, 0, w, 0, 0, w, h)
+
+    // Fast 2-pass separable box blur (radius = 3 on 48px bitmap ≈ smooth 32dp full-screen blur!)
+    val radius = 3
+    repeat(2) {
+        // Horizontal pass
+        for (y in 0 until h) {
+            val row = y * w
+            for (x in 0 until w) {
+                var r = 0
+                var g = 0
+                var b = 0
+                var count = 0
+                val xStart = (x - radius).coerceAtLeast(0)
+                val xEnd = (x + radius).coerceAtMost(w - 1)
+                for (ix in xStart..xEnd) {
+                    val c = pixels[row + ix]
+                    r += (c shr 16) and 0xFF
+                    g += (c shr 8) and 0xFF
+                    b += c and 0xFF
+                    count++
+                }
+                temp[row + x] = (0xFF shl 24) or ((r / count) shl 16) or ((g / count) shl 8) or (b / count)
+            }
+        }
+        // Vertical pass
+        for (x in 0 until w) {
+            for (y in 0 until h) {
+                var r = 0
+                var g = 0
+                var b = 0
+                var count = 0
+                val yStart = (y - radius).coerceAtLeast(0)
+                val yEnd = (y + radius).coerceAtMost(h - 1)
+                for (iy in yStart..yEnd) {
+                    val c = temp[iy * w + x]
+                    r += (c shr 16) and 0xFF
+                    g += (c shr 8) and 0xFF
+                    b += c and 0xFF
+                    count++
+                }
+                pixels[y * w + x] = (0xFF shl 24) or ((r / count) shl 16) or ((g / count) shl 8) or (b / count)
+            }
+        }
+    }
+    out.setPixels(pixels, 0, w, 0, 0, w, h)
+    out
+}.getOrNull()

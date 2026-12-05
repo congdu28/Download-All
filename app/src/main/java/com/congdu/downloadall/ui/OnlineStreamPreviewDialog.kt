@@ -134,6 +134,12 @@ fun OnlineStreamPreviewDialog(
         }
     }
 
+    val setHiFiActive: (Boolean) -> Unit = { active ->
+        runCatching { bassBoost?.enabled = active && hiFiEnabled }
+        runCatching { loudnessEnhancer?.enabled = active && hiFiEnabled }
+    }
+    val thumbImage = remember(thumbnail) { thumbnail?.asImageBitmap() }
+
     // Pause any local music cleanly before preview starts
     LaunchedEffect(Unit) {
         MusicPlayerController.pauseIfPlaying(context)
@@ -172,6 +178,7 @@ fun OnlineStreamPreviewDialog(
                 .setOnAudioFocusChangeListener { change ->
                     if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
                         runCatching { if (mediaPlayer?.isPlaying == true) mediaPlayer?.pause() }
+                        setHiFiActive(false)
                         isPlaying = false
                     }
                 }
@@ -210,6 +217,7 @@ fun OnlineStreamPreviewDialog(
                 }
                 mp.setOnCompletionListener {
                     isPlaying = false
+                    setHiFiActive(false)
                     positionMs = durationMs
                 }
                 mp.setOnErrorListener { _, _, _ ->
@@ -247,7 +255,7 @@ fun OnlineStreamPreviewDialog(
                     }
                 }
             }
-            delay(250)
+            delay(500)
         }
     }
 
@@ -335,9 +343,9 @@ fun OnlineStreamPreviewDialog(
 
                         stream != null && stream.isAudioOnly -> {
                             // Sleek Audio Preview Artwork Card
-                            if (thumbnail != null) {
+                            if (thumbImage != null) {
                                 Image(
-                                    bitmap = thumbnail.asImageBitmap(),
+                                    bitmap = thumbImage,
                                     contentDescription = null,
                                     contentScale = ContentScale.Crop,
                                     alpha = 0.32f,
@@ -355,9 +363,9 @@ fun OnlineStreamPreviewDialog(
                                         .background(Brush.linearGradient(listOf(BrandViolet, BrandPink))),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    if (thumbnail != null) {
+                                    if (thumbImage != null) {
                                         Image(
-                                            bitmap = thumbnail.asImageBitmap(),
+                                            bitmap = thumbImage,
                                             contentDescription = null,
                                             contentScale = ContentScale.Crop,
                                             modifier = Modifier.fillMaxSize()
@@ -504,9 +512,13 @@ fun OnlineStreamPreviewDialog(
                                         val mp = mediaPlayer ?: return@clickable
                                         if (isPlaying) {
                                             runCatching { mp.pause() }
+                                            setHiFiActive(false)
                                             isPlaying = false
                                         } else {
-                                            runCatching { mp.start() }
+                                            runCatching {
+                                                setHiFiActive(true)
+                                                mp.start()
+                                            }
                                             isPlaying = true
                                         }
                                     },
