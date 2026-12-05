@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Download All — Web Desktop</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <!-- Auth Lock Overlay (shown only when DOWNLOAD_ALL_PASSWORD is set) -->
+  <div id="authOverlay" class="auth-overlay hidden">
+    <div class="auth-card">
+      <div class="brand-logo large">
+        <span class="brand-icon">⬇</span>
+        <div>
+          <h1>Download All</h1>
+          <p class="muted">Phiên bản Web Self-Hosted</p>
+        </div>
+      </div>
+      <p class="auth-desc">Máy chủ này đang bật bảo vệ bằng mật khẩu. Vui lòng nhập mật khẩu để tiếp tục.</p>
+      <form id="authForm">
+        <input id="authPassword" type="password" placeholder="Nhập mật khẩu truy cập..." required autocomplete="current-password" />
+        <button type="submit" class="btn btn-primary full-width">Mở khóa</button>
+      </form>
+      <p id="authError" class="error-text hidden"></p>
+    </div>
+  </div>
+
+  <div class="app-shell">
+    <!-- Sidebar Navigation -->
+    <aside class="sidebar">
+      <div class="brand-logo">
+        <span class="brand-icon">⬇</span>
+        <div>
+          <div class="brand-title">Download All</div>
+          <div class="brand-sub">Web Desktop <span id="appVersionBadge" class="pill-mini">v2.6</span></div>
+        </div>
+      </div>
+
+      <nav class="nav-menu">
+        <button class="nav-item active" data-tab="home">
+          <span class="nav-ico">⚡</span>
+          <span>Tải xuống & Tìm kiếm</span>
+          <span id="activeTaskBadge" class="badge hidden">0</span>
+        </button>
+        <button class="nav-item" data-tab="library">
+          <span class="nav-ico">🎬</span>
+          <span>Thư viện đã tải</span>
+          <span id="libraryCountBadge" class="badge muted-badge">0</span>
+        </button>
+        <button class="nav-item" data-tab="settings">
+          <span class="nav-ico">⚙️</span>
+          <span>Cài đặt & Cookie</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="engine-mini" id="sidebarEngineStatus">
+          <span class="dot dot-ok"></span>
+          <span>Đang kết nối...</span>
+        </div>
+        <button id="themeToggleBtn" class="btn btn-ghost small full-width" title="Đổi giao diện Sáng/Tối">
+          🌙 Giao diện tối
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <main class="main-content">
+      <!-- TAB 1: HOME (DOWNLOAD + SEARCH) -->
+      <section id="tab-home" class="tab-panel active">
+        <header class="page-header">
+          <div>
+            <h2>Tải Video, Nhạc & Ảnh Đa Nền Tảng</h2>
+            <p class="muted">Dán liên kết từ YouTube, TikTok, Facebook, Instagram, Threads, X… hoặc nhập từ khóa để tìm kiếm trực tiếp.</p>
+          </div>
+          <div class="platform-chips">
+            <span class="p-chip yt">YouTube</span>
+            <span class="p-chip tt">TikTok</span>
+            <span class="p-chip fb">Facebook</span>
+            <span class="p-chip ig">Instagram</span>
+            <span class="p-chip x">X / Threads</span>
+          </div>
+        </header>
+
+        <!-- Smart Input Card -->
+        <div class="card hero-card">
+          <div class="mode-switch-row">
+            <div class="segmented" id="inputModeSwitch">
+              <button class="seg-btn active" data-mode="url">🔗 Dán liên kết</button>
+              <button class="seg-btn" data-mode="search-yt">▶ Tìm YouTube</button>
+              <button class="seg-btn" data-mode="search-tt">🎵 Tìm TikTok</button>
+            </div>
+            <button id="pasteBtn" class="btn btn-ghost small">📋 Dán Clipboard</button>
+          </div>
+
+          <form id="mainInputForm" class="input-bar">
+            <input
+              id="mainInput"
+              type="text"
+              placeholder="Dán link YouTube, TikTok, Facebook, Instagram, X..."
+              autocomplete="off"
+            />
+            <button type="button" id="clearInputBtn" class="icon-btn hidden" title="Xóa">✕</button>
+            <button type="button" id="analyzeBtn" class="btn btn-secondary">🔍 Phân tích</button>
+            <button type="submit" id="primaryActionBtn" class="btn btn-primary">⬇ Tải ngay</button>
+          </form>
+
+          <!-- Download Options Bar -->
+          <div id="downloadOptionsPanel" class="options-panel">
+            <div class="option-group">
+              <label>Loại tệp</label>
+              <div class="segmented compact" id="mediaTypeSwitch">
+                <button type="button" class="seg-btn active" data-type="VIDEO">🎬 Video</button>
+                <button type="button" class="seg-btn" data-type="AUDIO">🎵 Nhạc</button>
+                <button type="button" class="seg-btn" data-type="IMAGE">🖼️ Ảnh</button>
+              </div>
+            </div>
+
+            <div class="option-group" id="videoQualityGroup">
+              <label for="videoQualitySelect">Chất lượng Video</label>
+              <select id="videoQualitySelect">
+                <option value="BEST">Tốt nhất (Auto)</option>
+                <option value="Q4K">4K (2160p)</option>
+                <option value="Q2K">2K (1440p)</option>
+                <option value="Q1080" selected>Full HD (1080p)</option>
+                <option value="Q720">HD (720p)</option>
+                <option value="Q480">SD (480p)</option>
+              </select>
+            </div>
+
+            <div class="option-group hidden" id="audioFormatGroup">
+              <label for="audioFormatSelect">Định dạng Nhạc</label>
+              <select id="audioFormatSelect">
+                <option value="ORIGINAL">Gốc chất lượng cao (Opus/Best)</option>
+                <option value="MP3">MP3 (320kbps)</option>
+                <option value="M4A">M4A (192kbps • Tương thích mọi máy)</option>
+                <option value="FLAC">FLAC (Lossless)</option>
+              </select>
+            </div>
+
+            <div class="option-toggles">
+              <label class="toggle-chip" id="hifiToggleWrap" title="Chuẩn hóa âm lượng & nâng âm thanh video lên AAC 256kbps">
+                <input type="checkbox" id="hifiAudioCheck" />
+                <span>✨ Hi-Fi Boost</span>
+              </label>
+              <label class="toggle-chip" title="Tải toàn bộ danh sách phát nếu link là playlist">
+                <input type="checkbox" id="playlistCheck" />
+                <span>📑 Playlist</span>
+              </label>
+              <label class="toggle-chip" title="Tăng tốc tải đa luồng bằng aria2c">
+                <input type="checkbox" id="aria2cCheck" checked />
+                <span>🚀 aria2c</span>
+              </label>
+              <label class="toggle-chip" title="Dùng cookies.txt đã lưu cho Facebook/Instagram/Threads/X">
+                <input type="checkbox" id="useCookiesCheck" checked />
+                <span>🍪 Cookie</span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <!-- Link Preview Result Card -->
+        <div id="linkPreviewCard" class="card preview-card hidden">
+          <div class="preview-layout">
+            <div class="preview-thumb-wrap">
+              <img id="previewThumb" src="" alt="Thumbnail" />
+              <span id="previewDuration" class="duration-badge hidden"></span>
+              <span id="previewPlatform" class="platform-badge">Web</span>
+            </div>
+            <div class="preview-info">
+              <h3 id="previewTitle"></h3>
+              <p id="previewMeta" class="muted"></p>
+              <div id="previewImagePicker" class="image-picker hidden"></div>
+              <div class="preview-actions">
+                <button id="previewOnlineVideoBtn" class="btn btn-secondary small">▶ Xem trước Video</button>
+                <button id="previewOnlineAudioBtn" class="btn btn-ghost small">🎧 Nghe thử Nhạc</button>
+                <button id="previewDownloadBtn" class="btn btn-primary small">⬇ Tải xuống ngay</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Search Results Section -->
+        <div id="searchResultsSection" class="hidden">
+          <div class="section-header">
+            <h3 id="searchResultsTitle">Kết quả tìm kiếm</h3>
+            <button id="closeSearchBtn" class="btn btn-ghost small">Đóng kết quả</button>
+          </div>
+          <div id="searchResultsGrid" class="search-grid"></div>
+          <div class="center-row">
+            <button id="loadMoreSearchBtn" class="btn btn-secondary hidden">Tải thêm kết quả</button>
+          </div>
+        </div>
+
+        <!-- Active & Recent Downloads Queue -->
+        <div class="section-block">
+          <div class="section-header">
+            <h3>Tiến trình tải xuống</h3>
+            <button id="clearFinishedBtn" class="btn btn-ghost small">🧹 Xóa mục đã xong</button>
+          </div>
+          <div id="tasksContainer" class="tasks-list">
+            <div class="empty-state">
+              <div class="empty-icon">📥</div>
+              <p>Chưa có tác vụ tải nào. Dán liên kết ở trên để bắt đầu!</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: LIBRARY -->
+      <section id="tab-library" class="tab-panel">
+        <header class="page-header">
+          <div>
+            <h2>Thư viện đã tải</h2>
+            <p class="muted" id="libraryStatsText">Đang tải danh sách tệp...</p>
+          </div>
+          <button id="refreshLibraryBtn" class="btn btn-secondary small">🔄 Làm mới</button>
+        </header>
+
+        <div class="library-toolbar">
+          <div class="segmented" id="libraryFilterSwitch">
+            <button class="seg-btn active" data-kind="ALL">Tất cả</button>
+            <button class="seg-btn" data-kind="VIDEO">🎬 Video</button>
+            <button class="seg-btn" data-kind="AUDIO">🎵 Nhạc</button>
+            <button class="seg-btn" data-kind="IMAGE">🖼️ Ảnh</button>
+          </div>
+          <input id="librarySearchInput" type="search" class="search-mini" placeholder="Tìm theo tên tệp..." />
+        </div>
+
+        <div id="libraryGrid" class="library-grid"></div>
+      </section>
+
+      <!-- TAB 3: SETTINGS & COOKIES -->
+      <section id="tab-settings" class="tab-panel">
+        <header class="page-header">
+          <div>
+            <h2>Cài đặt & Quản lý lõi</h2>
+            <p class="muted">Cập nhật yt-dlp, quản lý Cookie đăng nhập và tùy chỉnh hành vi trình duyệt.</p>
+          </div>
+        </header>
+
+        <div class="settings-grid">
+          <!-- Engine Core Card -->
+          <div class="card">
+            <h3>🚀 Lõi tải xuống</h3>
+            <div class="kv-list" id="engineInfoList">
+              <div class="kv-row"><span>Phiên bản Web</span><strong id="setAppVer">—</strong></div>
+              <div class="kv-row"><span>yt-dlp</span><strong id="setYtdlpVer">—</strong></div>
+              <div class="kv-row"><span>FFmpeg</span><strong id="setFfmpeg">—</strong></div>
+              <div class="kv-row"><span>aria2c (Đa luồng)</span><strong id="setAria2c">—</strong></div>
+              <div class="kv-row"><span>Tải đồng thời tối đa</span><strong id="setMaxConc">—</strong></div>
+            </div>
+            <div class="card-actions">
+              <button id="updateYtdlpBtn" class="btn btn-primary">⬆ Cập nhật yt-dlp mới nhất</button>
+            </div>
+            <p id="updateYtdlpMsg" class="muted small-text hidden"></p>
+          </div>
+
+          <!-- Browser Preferences Card -->
+          <div class="card">
+            <h3>💻 Tùy chọn Desktop</h3>
+            <div class="pref-row">
+              <div>
+                <strong>Tự động tải tệp về máy tính khi hoàn tất</strong>
+                <p class="muted small-text">Tự kích hoạt tải xuống trình duyệt ngay khi server xử lý xong.</p>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="autoBrowserDownloadCheck" />
+                <span class="slider"></span>
+              </label>
+            </div>
+            <div class="pref-row">
+              <div>
+                <strong>Giao diện tối (Dark Mode)</strong>
+                <p class="muted small-text">Đồng bộ bảng màu Deep Slate của Download All Android.</p>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="settingsDarkModeCheck" checked />
+                <span class="slider"></span>
+              </label>
+            </div>
+            <div id="logoutRow" class="pref-row hidden">
+              <div>
+                <strong>Phiên đăng nhập</strong>
+                <p class="muted small-text">Khóa lại giao diện trên trình duyệt này.</p>
+              </div>
+              <button id="logoutBtn" class="btn btn-danger small">Đăng xuất</button>
+            </div>
+          </div>
+
+          <!-- Cookie Manager Card -->
+          <div class="card span-2">
+            <div class="section-header">
+              <div>
+                <h3>🍪 Quản lý Cookies (Netscape cookies.txt)</h3>
+                <p class="muted small-text">
+                  Cần thiết cho Facebook, Instagram, Threads, X hoặc video YouTube giới hạn độ tuổi/đăng nhập.
+                  Bạn có thể xuất file <code>cookies.txt</code> từ Chrome/Edge bằng tiện ích <em>Get cookies.txt LOCALLY</em>.
+                </p>
+              </div>
+              <span id="cookieStatusPill" class="pill">Chưa có cookie</span>
+            </div>
+
+            <div class="cookie-upload-row">
+              <input type="file" id="cookieFileInput" accept=".txt" />
+              <button id="uploadCookieFileBtn" class="btn btn-secondary small">📤 Tải tệp cookies.txt</button>
+              <button id="clearCookieBtn" class="btn btn-danger small">🗑️ Xóa Cookie</button>
+            </div>
+
+            <div class="cookie-paste-box">
+              <label for="cookieTextarea">Hoặc dán trực tiếp nội dung Netscape cookies.txt:</label>
+              <textarea id="cookieTextarea" rows="5" placeholder="# Netscape HTTP Cookie File&#10;.youtube.com&#9;TRUE&#9;/&#9;TRUE&#9;..."></textarea>
+              <button id="saveCookieTextBtn" class="btn btn-primary small">💾 Lưu nội dung Cookie</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Online Preview & Library Video/Image Modal -->
+  <div id="mediaModal" class="modal hidden">
+    <div class="modal-backdrop" id="mediaModalBackdrop"></div>
+    <div class="modal-content">
+      <div class="modal-header">
+        <div class="modal-title-wrap">
+          <span id="modalBadge" class="pill-mini">Preview</span>
+          <h3 id="modalTitle">Đang tải...</h3>
+        </div>
+        <button id="closeMediaModalBtn" class="icon-btn">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="modalLoading" class="modal-loading hidden">
+          <div class="spinner"></div>
+          <p>Đang lấy luồng phát trực tuyến...</p>
+        </div>
+        <video id="modalVideo" class="modal-media hidden" controls playsinline></video>
+        <audio id="modalAudio" class="modal-audio hidden" controls></audio>
+        <img id="modalImage" class="modal-image hidden" alt="Image preview" />
+      </div>
+      <div class="modal-footer">
+        <div id="speedPicker" class="speed-picker hidden">
+          <span class="muted small-text">Tốc độ:</span>
+          <button class="speed-btn" data-rate="0.5">0.5x</button>
+          <button class="speed-btn" data-rate="0.75">0.75x</button>
+          <button class="speed-btn active" data-rate="1">1x</button>
+          <button class="speed-btn" data-rate="1.25">1.25x</button>
+          <button class="speed-btn" data-rate="1.5">1.5x</button>
+          <button class="speed-btn" data-rate="2">2x</button>
+        </div>
+        <div class="modal-footer-actions">
+          <a id="modalDownloadLink" class="btn btn-primary small hidden" download>⬇ Tải về máy</a>
+          <button id="modalQueueDownloadBtn" class="btn btn-primary small hidden">⬇ Tải xuống ngay</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Persistent Bottom Music Player -->
+  <div id="musicBar" class="music-bar hidden">
+    <div class="music-bar-info">
+      <span class="music-disc">🎵</span>
+      <div class="music-bar-title" id="musicBarTitle">Đang phát...</div>
+    </div>
+    <audio id="globalAudioPlayer" controls></audio>
+    <button id="closeMusicBarBtn" class="icon-btn" title="Đóng trình phát">✕</button>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toastContainer" class="toast-container"></div>
+
+  <script src="/js/app.js"></script>
+</body>
+</html>

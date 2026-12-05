@@ -11,3 +11,12 @@
 *.jks
 !app/downloadall-release.jks
 *.keystore
+
+# Download All Web runtime artifacts
+web/downloads/
+web/data/
+web/.env
+web/.venv/
+web/venv/
+**/__pycache__/
+*.py[cod]
