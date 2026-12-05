@@ -153,9 +153,12 @@ object MusicPlayerController {
     }
 
     fun seekBy(context: Context, deltaMs: Int) {
-        val cur = _state.value
-        val target = (_positionMs.value + deltaMs).coerceIn(0, cur.durationMs.coerceAtLeast(0))
-        seekTo(context, target)
+        if (!_state.value.hasActiveTrack) return
+        val intent = Intent(context, MusicPlaybackService::class.java).apply {
+            action = MusicPlaybackService.ACTION_SEEK_BY
+            putExtra(MusicPlaybackService.EXTRA_DELTA_MS, deltaMs)
+        }
+        runCatching { context.startService(intent) }
     }
 
     fun toggleShuffle(context: Context) = sendAction(context, MusicPlaybackService.ACTION_TOGGLE_SHUFFLE)
@@ -324,6 +327,13 @@ class MusicPlaybackService : Service() {
             ACTION_SEEK_TO -> {
                 val pos = intent.getIntExtra(EXTRA_POSITION_MS, 0)
                 seekToPosition(pos)
+            }
+
+            ACTION_SEEK_BY -> {
+                val delta = intent.getIntExtra(EXTRA_DELTA_MS, 0)
+                val currentPos = runCatching { mediaPlayer?.currentPosition }.getOrNull()
+                    ?: MusicPlayerController.positionMs.value
+                seekToPosition(currentPos + delta)
             }
 
             ACTION_TOGGLE_SHUFFLE -> {
@@ -525,10 +535,7 @@ class MusicPlaybackService : Service() {
     private fun skipToPrevious() {
         val st = MusicPlayerController.state.value
         if (st.playlist.isEmpty()) return
-        // Like real music players: if >3 seconds in, restart current song; otherwise go to previous song
-        val currentPos = runCatching { mediaPlayer?.currentPosition }.getOrNull()
-            ?: MusicPlayerController.positionMs.value
-        if (currentPos > 3000) {
+        if (st.playlist.size == 1) {
             seekToPosition(0)
             return
         }
@@ -946,6 +953,7 @@ class MusicPlaybackService : Service() {
         const val ACTION_PREVIOUS = "com.congdu.downloadall.music.PREVIOUS"
         const val ACTION_PLAY_INDEX = "com.congdu.downloadall.music.PLAY_INDEX"
         const val ACTION_SEEK_TO = "com.congdu.downloadall.music.SEEK_TO"
+        const val ACTION_SEEK_BY = "com.congdu.downloadall.music.SEEK_BY"
         const val ACTION_TOGGLE_SHUFFLE = "com.congdu.downloadall.music.SHUFFLE"
         const val ACTION_TOGGLE_HIFI = "com.congdu.downloadall.music.HIFI"
         const val ACTION_CYCLE_REPEAT = "com.congdu.downloadall.music.REPEAT"
@@ -955,6 +963,7 @@ class MusicPlaybackService : Service() {
 
         const val EXTRA_INDEX = "extra_index"
         const val EXTRA_POSITION_MS = "extra_position_ms"
+        const val EXTRA_DELTA_MS = "extra_delta_ms"
         const val EXTRA_SPEED = "extra_speed"
         const val EXTRA_TIMER_MINUTES = "extra_timer_minutes"
     }

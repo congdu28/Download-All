@@ -81,6 +81,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -97,6 +98,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -502,6 +504,10 @@ fun MainScreen(
             Scaffold(
             topBar = {
                 TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.background,
+                        titleContentColor = MaterialTheme.colorScheme.onBackground
+                    ),
                     title = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             AppLogoBadge(modifier = Modifier.size(36.dp))
@@ -554,24 +560,28 @@ fun MainScreen(
                         onExpand = { showFullMusicPlayer = true },
                         onClose = { showFullMusicPlayer = false }
                     )
-                    NavigationBar {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    NavigationBar(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 0.dp
+                    ) {
                         NavigationBarItem(
                             selected = selectedTab == 0,
                             onClick = { selectedTab = 0 },
                             icon = { Icon(AppVectorIcons.Download, contentDescription = null) },
-                            label = { Text("Tải về") }
+                            label = { Text("Tải về", maxLines = 1, softWrap = false) }
                         )
                         NavigationBarItem(
                             selected = selectedTab == 1,
                             onClick = { selectedTab = 1 },
                             icon = { Icon(AppVectorIcons.Folder, contentDescription = null) },
-                            label = { Text("Đã tải (${libraryItems.size})") }
+                            label = { Text("Đã tải (${libraryItems.size})", maxLines = 1, softWrap = false) }
                         )
                         NavigationBarItem(
                             selected = selectedTab == 2,
                             onClick = { selectedTab = 2 },
                             icon = { Icon(Icons.Default.Settings, contentDescription = null) },
-                            label = { Text(if (availableRelease != null) "Cài đặt •" else "Cài đặt") }
+                            label = { Text(if (availableRelease != null) "Cài đặt •" else "Cài đặt", maxLines = 1, softWrap = false) }
                         )
                     }
                 }
@@ -2224,11 +2234,12 @@ private fun LinkPreviewCard(
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val isDarkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
                     if (preview != null) {
                         val (recLabel, recColor) = when (preview.suggestedMediaType) {
-                            MediaType.IMAGE -> (if (photoCount > 1) "$photoCount ảnh" else "Đề xuất: Ảnh") to BrandEmerald
-                            MediaType.AUDIO -> "Đề xuất: Nhạc" to BrandPink
-                            MediaType.VIDEO -> "Đề xuất: Video" to BrandCyan
+                            MediaType.IMAGE -> (if (photoCount > 1) "$photoCount ảnh" else "Đề xuất: Ảnh") to (if (isDarkTheme) BrandEmerald else Color(0xFF047857))
+                            MediaType.AUDIO -> "Đề xuất: Nhạc" to (if (isDarkTheme) BrandPink else Color(0xFFBE185D))
+                            MediaType.VIDEO -> "Đề xuất: Video" to (if (isDarkTheme) BrandCyan else Color(0xFF0284C7))
                         }
                         Surface(
                             modifier = Modifier
@@ -2315,7 +2326,12 @@ private fun LinkPreviewCard(
                             )
                         }
                         if (canStreamPreview) {
-                            val pillColor = if (mediaType == MediaType.AUDIO) BrandPink else BrandCyan
+                            val isDarkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
+                            val pillColor = if (mediaType == MediaType.AUDIO) {
+                                if (isDarkTheme) BrandPink else Color(0xFFBE185D)
+                            } else {
+                                if (isDarkTheme) BrandCyan else Color(0xFF0284C7)
+                            }
                             Surface(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(9.dp))

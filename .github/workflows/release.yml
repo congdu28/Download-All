@@ -76,8 +76,8 @@ jobs:
             - **`DownloadAll-${{ steps.release_tag.outputs.tag }}-arm64-v8a.apk`** *(Khuyên dùng)*: Nhẹ, tối ưu cho hầu hết điện thoại Android hiện đại (64-bit).
             - **`DownloadAll-${{ steps.release_tag.outputs.tag }}-armeabi-v7a.apk`**: Dành cho điện thoại Android đời cũ (32-bit).
 
-            ### Tính năng mới ở ${{ steps.release_tag.outputs.tag }}
-            - **Tự động cập nhật lõi tải ổn định khi gặp lỗi:** Khi quá trình tải gặp sự cố do nền tảng thay đổi thuật toán, ứng dụng sẽ tự động cập nhật lõi `yt-dlp` bản Ổn định mới nhất và thử tải lại ngay mà không cần vào Cài đặt cập nhật thủ công.
-            - **Hẹn giờ tắt nhạc tùy chỉnh linh hoạt (1 – 480 phút):** Nhập trực tiếp số phút mong muốn, kéo thanh trượt, tinh chỉnh `±1` / `±5` phút hoặc chọn nhanh các mốc `10p` – `90p`, hỗ trợ hiển thị đếm ngược theo giờ/phút/giây.
-            - **Nạp thêm nhạc có sẵn trên điện thoại ngay trong mục Đã tải:** Nút **`+ Nhạc máy`** cho phép quét và phát liền mạch các bài nhạc có sẵn trên máy ngay trong trình phát nhạc của ứng dụng (tự loại trùng và bảo vệ tệp ngoài khỏi xóa nhầm).
+            ### Cải tiến trình phát nhạc & giao diện ở ${{ steps.release_tag.outputs.tag }}
+            - **Sửa lỗi nút lùi bài & thêm nút tua nhanh −10s / +10s:** Bấm nút Bài trước luôn chuyển thẳng về bài trước (không còn bị quay về 0 giây); bổ sung nút tua **−10s / +10s** chính xác theo vị trí phát thực tế.
+            - **Mở rộng bảng Danh sách phát & chạm ảnh bìa mở nhanh:** Chạm chính giữa ảnh bìa bài hát đang phát để mở ngay Danh sách phát rộng rãi, hiển thị rõ tên bài 2 dòng, định dạng, thời lượng, dung lượng và trạng thái đang phát.
+            - **Tối ưu Responsive & Chế độ Sáng/Tối:** Trình phát nhạc tự thích ứng điện thoại màn nhỏ, màn ngang (bố cục 2 cột) và máy tính bảng; tối ưu độ tương phản chữ/nhãn, thanh tiêu đề và thanh điều hướng trên cả 2 giao diện Sáng & Tối.
           files: release-apks/*.apk

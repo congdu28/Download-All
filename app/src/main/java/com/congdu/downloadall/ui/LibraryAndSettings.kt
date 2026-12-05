@@ -67,6 +67,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -116,6 +117,8 @@ fun RedesignedLibraryTab(
     onRequestDeleteItem: (DownloadedMediaItem) -> Unit
 ) {
     val context = LocalContext.current
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val devicePillAccent = if (isDark) BrandPink else Color(0xFFBE185D)
     val dateFormat = remember { SimpleDateFormat("dd/MM", Locale.getDefault()) }
     var selectedFilter by remember { mutableStateOf<SavedMediaKind?>(null) }
     var searchQuery by remember { mutableStateOf("") }
@@ -148,7 +151,9 @@ fun RedesignedLibraryTab(
                     Text(
                         text = "Thư viện",
                         style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.ExtraBold
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        softWrap = false
                     )
                     Spacer(Modifier.width(8.dp))
                     Surface(
@@ -187,11 +192,11 @@ fun RedesignedLibraryTab(
                         .clip(CircleShape)
                         .border(
                             width = 1.dp,
-                            color = if (includeDeviceAudio) BrandPink else MaterialTheme.colorScheme.outlineVariant,
+                            color = if (includeDeviceAudio) devicePillAccent else MaterialTheme.colorScheme.outlineVariant,
                             shape = CircleShape
                         )
                         .clickable(onClick = onToggleDeviceAudio),
-                    color = if (includeDeviceAudio) BrandPink.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surface
+                    color = if (includeDeviceAudio) devicePillAccent.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 11.dp),
@@ -201,7 +206,7 @@ fun RedesignedLibraryTab(
                         Icon(
                             imageVector = AppVectorIcons.Music,
                             contentDescription = null,
-                            tint = if (includeDeviceAudio) BrandPink else MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = if (includeDeviceAudio) devicePillAccent else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(14.dp)
                         )
                         Text(
@@ -212,7 +217,9 @@ fun RedesignedLibraryTab(
                             },
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
-                            color = if (includeDeviceAudio) BrandPink else MaterialTheme.colorScheme.onSurface
+                            maxLines = 1,
+                            softWrap = false,
+                            color = if (includeDeviceAudio) devicePillAccent else MaterialTheme.colorScheme.onSurface
                         )
                     }
                 }
@@ -417,12 +424,14 @@ private fun LibraryMediaCard(
     val durationText = remember(techInfo.durationMs) {
         LibraryThumbnailCache.formatDuration(techInfo.durationMs)
     }
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val qualityTag = techInfo.qualityTag
     val (kindLabel, iconVec, accentColor, badgeColors) = when (item.kind) {
-        SavedMediaKind.VIDEO -> Quad("Video", AppVectorIcons.Video, BrandCyan, listOf(BrandCyan, BrandBlue))
-        SavedMediaKind.AUDIO -> Quad("Nhạc", AppVectorIcons.Music, BrandPink, listOf(BrandViolet, BrandPink))
-        SavedMediaKind.IMAGE -> Quad("Ảnh", AppVectorIcons.Image, BrandEmerald, listOf(BrandEmerald, BrandAmber))
+        SavedMediaKind.VIDEO -> Quad("Video", AppVectorIcons.Video, if (isDark) BrandCyan else Color(0xFF0284C7), listOf(BrandCyan, BrandBlue))
+        SavedMediaKind.AUDIO -> Quad("Nhạc", AppVectorIcons.Music, if (isDark) BrandPink else Color(0xFFBE185D), listOf(BrandViolet, BrandPink))
+        SavedMediaKind.IMAGE -> Quad("Ảnh", AppVectorIcons.Image, if (isDark) BrandEmerald else Color(0xFF047857), listOf(BrandEmerald, BrandAmber))
     }
+    val deviceTagColor = if (isDark) BrandViolet else Color(0xFF6D28D9)
 
     Surface(
         modifier = Modifier
@@ -514,11 +523,11 @@ private fun LibraryMediaCard(
                     if (item.isFromDevice) {
                         Surface(
                             shape = RoundedCornerShape(6.dp),
-                            color = BrandViolet.copy(alpha = 0.18f)
+                            color = deviceTagColor.copy(alpha = 0.16f)
                         ) {
                             Text(
                                 text = "Trong máy",
-                                color = BrandViolet,
+                                color = deviceTagColor,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -632,6 +641,12 @@ fun RedesignedSettingsTab(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val themeMode by AppPreferences.themeMode.collectAsStateWithLifecycle()
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val amberAccent = if (isDark) BrandAmber else Color(0xFFB45309)
+    val emeraldAccent = if (isDark) BrandEmerald else Color(0xFF047857)
+    val cyanAccent = if (isDark) BrandCyan else Color(0xFF0284C7)
+    val pinkAccent = if (isDark) BrandPink else Color(0xFFBE185D)
+    val violetAccent = if (isDark) BrandViolet else Color(0xFF6D28D9)
 
     // Accordion expanded states — cleanly collapsed by default (auto-expand App Update if a new release is available!)
     var expandedSection by remember(availableRelease != null) {
@@ -656,7 +671,7 @@ fun RedesignedSettingsTab(
         SettingsGroupContainer(sectionTitle = "GIAO DIỆN, LƯU TRỮ & TÀI KHOẢN") {
             ExpandableSettingRow(
                 icon = AppVectorIcons.SunMoon,
-                iconTint = BrandAmber,
+                iconTint = amberAccent,
                 title = "Giao diện hiển thị",
                 subtitle = "Chế độ: ${themeMode.label}",
                 expanded = expandedSection == "theme",
@@ -676,7 +691,7 @@ fun RedesignedSettingsTab(
                             SettingsChoicePill(
                                 label = mode.label,
                                 selected = themeMode == mode,
-                                accent = BrandAmber,
+                                accent = amberAccent,
                                 onClick = { AppPreferences.setThemeMode(context, mode) },
                                 modifier = Modifier.weight(1f)
                             )
@@ -698,7 +713,7 @@ fun RedesignedSettingsTab(
 
             ExpandableSettingRow(
                 icon = AppVectorIcons.Folder,
-                iconTint = BrandEmerald,
+                iconTint = emeraldAccent,
                 title = "Nơi lưu tệp tải về",
                 subtitle = storageSummary,
                 expanded = expandedSection == "storage",
@@ -712,14 +727,14 @@ fun RedesignedSettingsTab(
                         SettingsChoicePill(
                             label = "Tự động (Mặc định)",
                             selected = storageSettings.mode == StorageMode.AUTO,
-                            accent = BrandEmerald,
+                            accent = emeraldAccent,
                             onClick = onSelectAutoStorage,
                             modifier = Modifier.weight(1f)
                         )
                         SettingsChoicePill(
                             label = "Thư mục tùy chọn",
                             selected = storageSettings.mode == StorageMode.CUSTOM,
-                            accent = BrandEmerald,
+                            accent = emeraldAccent,
                             onClick = onPickCustomFolder,
                             modifier = Modifier.weight(1f)
                         )
@@ -756,11 +771,11 @@ fun RedesignedSettingsTab(
 
             ExpandableSettingRow(
                 icon = AppVectorIcons.Key,
-                iconTint = BrandPink,
+                iconTint = pinkAccent,
                 title = "Quản lý Cookie đăng nhập",
                 subtitle = cookieSummary,
                 badgeText = if (savedDomains.isNotEmpty()) "${savedDomains.size}" else null,
-                badgeColor = BrandEmerald,
+                badgeColor = emeraldAccent,
                 expanded = expandedSection == "cookies",
                 onToggle = { toggleSection("cookies") }
             ) {
@@ -834,11 +849,11 @@ fun RedesignedSettingsTab(
 
             ExpandableSettingRow(
                 icon = AppVectorIcons.Update,
-                iconTint = BrandCyan,
+                iconTint = cyanAccent,
                 title = "Cập nhật ứng dụng",
                 subtitle = appUpdateSub,
                 badgeText = availableRelease?.tagName,
-                badgeColor = BrandCyan,
+                badgeColor = cyanAccent,
                 expanded = expandedSection == "app_update",
                 onToggle = { toggleSection("app_update") }
             ) {
@@ -894,7 +909,7 @@ fun RedesignedSettingsTab(
             val currentYtVer = (engineState as? EngineState.Ready)?.ytDlpVersion ?: "Chưa sẵn sàng"
             ExpandableSettingRow(
                 icon = AppVectorIcons.Download,
-                iconTint = BrandViolet,
+                iconTint = violetAccent,
                 title = "Cập nhật lõi tải (yt-dlp)",
                 subtitle = "Phiên bản lõi: $currentYtVer",
                 expanded = expandedSection == "ytdlp_update",

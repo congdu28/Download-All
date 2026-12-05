@@ -10,12 +10,14 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,11 +27,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PlayArrow
@@ -81,6 +87,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Locale
 import com.congdu.downloadall.data.DownloadedMediaItem
+import com.congdu.downloadall.data.LibraryThumbnailCache
 import com.congdu.downloadall.service.MusicPlayerController
 import com.congdu.downloadall.service.MusicPlayerState
 import com.congdu.downloadall.service.RepeatMode
@@ -124,7 +131,8 @@ fun PlaybackSpeedSliderDialog(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 24.dp),
+                .widthIn(max = 420.dp)
+                .padding(horizontal = 20.dp),
             shape = RoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 6.dp
@@ -132,6 +140,7 @@ fun PlaybackSpeedSliderDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(24.dp))
                     .padding(horizontal = 20.dp, vertical = 18.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -481,71 +490,27 @@ fun FullMusicPlayerOverlay(
     }
 
     if (showQueueDialog) {
-        AlertDialog(
-            onDismissRequest = { showQueueDialog = false },
-            title = { Text("Danh sách phát (${state.playlist.size} bài)", fontWeight = FontWeight.Bold) },
-            text = {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 360.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    contentPadding = PaddingValues(vertical = 4.dp)
-                ) {
-                    itemsIndexed(state.playlist, key = { _, it -> it.uri.toString() }) { idx, track ->
-                        val isCurrent = idx == state.currentIndex
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable {
-                                    MusicPlayerController.playAtIndex(context, idx)
-                                    showQueueDialog = false
-                                },
-                            color = if (isCurrent) BrandViolet.copy(alpha = 0.22f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = if (isCurrent) "▶" else "${idx + 1}",
-                                    color = if (isCurrent) BrandPink else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.width(24.dp)
-                                )
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = track.displayName.substringBeforeLast('.'),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (isCurrent) BrandPink else MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = Formatter.formatShortFileSize(context, track.sizeBytes),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
+        MusicQueueDialog(
+            playlist = state.playlist,
+            currentIndex = state.currentIndex,
+            isPlaying = state.isPlaying,
+            onSelectTrack = { idx ->
+                MusicPlayerController.playAtIndex(context, idx)
+                showQueueDialog = false
             },
-            confirmButton = {
-                TextButton(onClick = { showQueueDialog = false }) { Text("Đóng") }
-            }
+            onDismiss = { showQueueDialog = false }
         )
     }
 
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val primaryText = if (isDark) Color.White else Color(0xFF0F172A)
     val secondaryText = if (isDark) Color.White.copy(alpha = 0.72f) else Color(0xFF475569)
-    val glassSurface = if (isDark) Color.White.copy(alpha = 0.11f) else Color(0xFF0F172A).copy(alpha = 0.07f)
-    val inactiveIcon = if (isDark) Color.White.copy(alpha = 0.5f) else Color(0xFF64748B)
+    val glassSurface = if (isDark) Color.White.copy(alpha = 0.11f) else Color(0xFF0F172A).copy(alpha = 0.06f)
+    val glassBorder = if (isDark) Color.White.copy(alpha = 0.14f) else Color(0xFFCBD5E1).copy(alpha = 0.85f)
+    val inactiveIcon = if (isDark) Color.White.copy(alpha = 0.52f) else Color(0xFF64748B)
     val sliderTrackInactive = if (isDark) Color.White.copy(alpha = 0.24f) else Color(0xFFCBD5E1)
+    val activeCyan = if (isDark) BrandCyan else Color(0xFF0284C7)
+    val activePink = if (isDark) BrandPink else Color(0xFFBE185D)
     val art = state.albumArt
     val artBitmap = remember(art) { art?.asImageBitmap() }
     val blurredBackdrop by produceState<ImageBitmap?>(initialValue = null, key1 = art) {
@@ -568,10 +533,10 @@ fun FullMusicPlayerOverlay(
         } else {
             Brush.verticalGradient(
                 colorStops = arrayOf(
-                    0.0f to Color(0xCCEEF4FB),
-                    0.45f to Color(0xE0F4F7FC),
-                    0.78f to Color(0xF2F8FAFC),
-                    1.0f to Color(0xFCFFFFFF)
+                    0.0f to Color(0xE0F4F7FC),
+                    0.45f to Color(0xECF6F9FE),
+                    0.78f to Color(0xF6F8FAFC),
+                    1.0f to Color(0xFFFFFFFF)
                 )
             )
         }
@@ -584,7 +549,17 @@ fun FullMusicPlayerOverlay(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val isLandscape = maxWidth > maxHeight && maxHeight < 560.dp
+        val isCompactHeight = maxHeight < 680.dp
+        val horizontalPad = if (maxWidth < 370.dp) 16.dp else 22.dp
+        val artworkSize = if (isLandscape) {
+            minOf(maxHeight * 0.62f, maxWidth * 0.34f).coerceIn(136.dp, 236.dp)
+        } else {
+            minOf(maxWidth * 0.66f, maxHeight * 0.33f).coerceIn(144.dp, 268.dp)
+        }
+        val playBtnSize = if (isCompactHeight || isLandscape) 60.dp else 68.dp
+
         // Layer 1: Pre-blurred lightweight bitmap backdrop (ZERO runtime GPU RenderEffect blur cost!)
         val bgImg = blurredBackdrop ?: artBitmap
         if (bgImg != null) {
@@ -607,77 +582,25 @@ fun FullMusicPlayerOverlay(
             )
         }
 
-        // Layer 2: Foreground Music Player Content
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(horizontal = 22.dp, vertical = 10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            // Top Bar
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Surface(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .clickable(onClick = onMinimize),
-                    color = glassSurface
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = AppVectorIcons.ChevronDown,
-                            contentDescription = "Thu nhỏ",
-                            tint = primaryText,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                }
-                Column(
-                    modifier = Modifier.weight(1f),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        text = "ĐANG PHÁT NHẠC",
-                        color = secondaryText,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.2.sp
-                    )
-                    Text(
-                        text = "Bài ${state.currentIndex + 1} / ${state.playlist.size}",
-                        color = primaryText,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-                IconButton(onClick = { onShare(currentItem) }) {
-                    Icon(Icons.Default.Share, contentDescription = "Chia sẻ", tint = primaryText)
-                }
-                IconButton(onClick = { onOpenExternal(currentItem) }) {
-                    Icon(AppVectorIcons.OpenExternal, contentDescription = "Mở app ngoài", tint = primaryText)
-                }
-            }
-
-            // Sharp Elevated Rounded Square Thumbnail Artwork Card
+        val artworkCard: @Composable () -> Unit = {
             Box(
                 modifier = Modifier
-                    .size(268.dp)
-                    .shadow(22.dp, RoundedCornerShape(26.dp))
-                    .clip(RoundedCornerShape(26.dp))
+                    .size(artworkSize)
+                    .shadow(if (isDark) 22.dp else 14.dp, RoundedCornerShape(24.dp))
+                    .clip(RoundedCornerShape(24.dp))
                     .background(Brush.linearGradient(listOf(BrandViolet, BrandPink, BrandBlue)))
-                    .border(1.5.dp, if (isDark) Color.White.copy(alpha = 0.25f) else Color.White, RoundedCornerShape(26.dp)),
+                    .border(
+                        width = 1.5.dp,
+                        color = if (isDark) Color.White.copy(alpha = 0.25f) else Color.White,
+                        shape = RoundedCornerShape(24.dp)
+                    )
+                    .clickable { showQueueDialog = true },
                 contentAlignment = Alignment.Center
             ) {
                 if (artBitmap != null) {
                     Image(
                         bitmap = artBitmap,
-                        contentDescription = "Ảnh bìa bài hát",
+                        contentDescription = "Ảnh bìa bài hát — chạm để mở danh sách phát",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
@@ -686,20 +609,48 @@ fun FullMusicPlayerOverlay(
                         imageVector = AppVectorIcons.Music,
                         contentDescription = null,
                         tint = Color.White,
-                        modifier = Modifier.size(84.dp)
+                        modifier = Modifier.size(artworkSize * 0.32f)
                     )
                 }
+                // Subtle queue indicator pill on artwork so tapping center thumbnail opens playlist intuitively
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(10.dp),
+                    shape = CircleShape,
+                    color = Color.Black.copy(alpha = 0.56f)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = AppVectorIcons.QueueMusic,
+                            contentDescription = "Mở danh sách phát",
+                            tint = Color.White,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = "${state.currentIndex + 1}/${state.playlist.size}",
+                            color = Color.White,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
             }
+        }
 
-            // Track Info Block
+        val trackInfoBlock: @Composable () -> Unit = {
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Text(
-                    text = state.title.ifBlank { currentItem.displayName.substringBeforeLast('.') },
+                    text = state.title.ifBlank { LibraryThumbnailCache.cleanTrackTitle(currentItem.displayName) },
                     color = primaryText,
-                    style = MaterialTheme.typography.titleLarge,
+                    style = if (isCompactHeight || isLandscape) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.ExtraBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -720,9 +671,11 @@ fun FullMusicPlayerOverlay(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
+                    Spacer(Modifier.width(8.dp))
                     Surface(
                         shape = RoundedCornerShape(8.dp),
-                        color = glassSurface
+                        color = glassSurface,
+                        modifier = Modifier.border(0.75.dp, glassBorder, RoundedCornerShape(8.dp))
                     ) {
                         val extLabel = currentItem.displayName.substringAfterLast('.', "M4A").uppercase()
                         Text(
@@ -730,6 +683,8 @@ fun FullMusicPlayerOverlay(
                             color = primaryText,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                         )
                     }
@@ -745,21 +700,24 @@ fun FullMusicPlayerOverlay(
                     Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
             }
+        }
 
-            // Seekbar + Transport Controls + Glass Pro Toolbar
+        val controlsSection: @Composable () -> Unit = {
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(if (isCompactHeight || isLandscape) 6.dp else 10.dp)
             ) {
                 MusicFullSeekSection(
                     durationMs = state.durationMs,
                     isDark = isDark,
                     primaryText = primaryText,
                     secondaryText = secondaryText,
+                    glassSurface = glassSurface,
+                    glassBorder = glassBorder,
                     sliderTrackInactive = sliderTrackInactive
                 )
 
-                // Transport Row: Shuffle | Prev | Play/Pause | Next | Repeat
+                // Transport Row: Shuffle | Prev (always prev track!) | Play/Pause | Next | Repeat
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -769,7 +727,7 @@ fun FullMusicPlayerOverlay(
                         Icon(
                             imageVector = AppVectorIcons.Shuffle,
                             contentDescription = "Ngẫu nhiên",
-                            tint = if (state.shuffleEnabled) BrandCyan else inactiveIcon,
+                            tint = if (state.shuffleEnabled) activeCyan else inactiveIcon,
                             modifier = Modifier.size(22.dp)
                         )
                     }
@@ -779,13 +737,13 @@ fun FullMusicPlayerOverlay(
                             imageVector = AppVectorIcons.SkipPrevious,
                             contentDescription = "Bài trước",
                             tint = primaryText,
-                            modifier = Modifier.size(36.dp)
+                            modifier = Modifier.size(34.dp)
                         )
                     }
 
                     Box(
                         modifier = Modifier
-                            .size(70.dp)
+                            .size(playBtnSize)
                             .shadow(14.dp, CircleShape)
                             .clip(CircleShape)
                             .background(Brush.linearGradient(listOf(BrandViolet, BrandPink)))
@@ -803,7 +761,7 @@ fun FullMusicPlayerOverlay(
                                 imageVector = if (state.isPlaying) AppVectorIcons.Pause else Icons.Default.PlayArrow,
                                 contentDescription = if (state.isPlaying) "Tạm dừng" else "Phát",
                                 tint = Color.White,
-                                modifier = Modifier.size(38.dp)
+                                modifier = Modifier.size(playBtnSize * 0.54f)
                             )
                         }
                     }
@@ -813,7 +771,7 @@ fun FullMusicPlayerOverlay(
                             imageVector = AppVectorIcons.SkipNext,
                             contentDescription = "Bài tiếp",
                             tint = primaryText,
-                            modifier = Modifier.size(36.dp)
+                            modifier = Modifier.size(34.dp)
                         )
                     }
 
@@ -822,14 +780,14 @@ fun FullMusicPlayerOverlay(
                             Icon(
                                 imageVector = AppVectorIcons.Repeat,
                                 contentDescription = "Lặp lại",
-                                tint = if (state.repeatMode != RepeatMode.OFF) BrandPink else inactiveIcon,
+                                tint = if (state.repeatMode != RepeatMode.OFF) activePink else inactiveIcon,
                                 modifier = Modifier.size(22.dp)
                             )
                         }
                         if (state.repeatMode == RepeatMode.ONE) {
                             Text(
                                 text = "1",
-                                color = BrandPink,
+                                color = activePink,
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 modifier = Modifier
@@ -842,14 +800,16 @@ fun FullMusicPlayerOverlay(
 
                 // Frosted Glass Pro Toolbar
                 Surface(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(0.75.dp, glassBorder, RoundedCornerShape(18.dp)),
                     shape = RoundedCornerShape(18.dp),
                     color = glassSurface
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 6.dp, vertical = 6.dp),
+                            .padding(horizontal = 4.dp, vertical = 6.dp),
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -883,6 +843,102 @@ fun FullMusicPlayerOverlay(
                         )
                     }
                 }
+            }
+        }
+
+        // Layer 2: Responsive Foreground Music Player Content (Portrait + Landscape + Tablet)
+        Column(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .fillMaxSize()
+                .widthIn(max = if (isLandscape) 860.dp else 520.dp)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = horizontalPad, vertical = if (isLandscape) 6.dp else 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            // Top Bar
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .border(0.75.dp, glassBorder, CircleShape)
+                        .clickable(onClick = onMinimize),
+                    color = glassSurface
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = AppVectorIcons.ChevronDown,
+                            contentDescription = "Thu nhỏ",
+                            tint = primaryText,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { showQueueDialog = true }
+                        .padding(vertical = 2.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = "ĐANG PHÁT NHẠC",
+                        color = secondaryText,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.2.sp
+                    )
+                    Text(
+                        text = "Bài ${state.currentIndex + 1} / ${state.playlist.size}",
+                        color = primaryText,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                IconButton(onClick = { onShare(currentItem) }) {
+                    Icon(Icons.Default.Share, contentDescription = "Chia sẻ", tint = primaryText)
+                }
+                IconButton(onClick = { onOpenExternal(currentItem) }) {
+                    Icon(AppVectorIcons.OpenExternal, contentDescription = "Mở app ngoài", tint = primaryText)
+                }
+            }
+
+            if (isLandscape) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .padding(top = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(20.dp)
+                ) {
+                    Box(
+                        modifier = Modifier.fillMaxHeight(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        artworkCard()
+                    }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        trackInfoBlock()
+                        controlsSection()
+                    }
+                }
+            } else {
+                artworkCard()
+                trackInfoBlock()
+                controlsSection()
             }
         }
     }
@@ -981,10 +1037,13 @@ private fun SleepTimerPickerDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+        val accentText = if (isDark) BrandEmerald else Color(0xFF047857)
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 24.dp),
+                .widthIn(max = 420.dp)
+                .padding(horizontal = 20.dp),
             shape = RoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 6.dp
@@ -992,6 +1051,7 @@ private fun SleepTimerPickerDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(24.dp))
                     .padding(horizontal = 20.dp, vertical = 18.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -1033,7 +1093,7 @@ private fun SleepTimerPickerDialog(
                                 text = "Đang chạy • còn ${formatSeconds(activeRemainingSec)}",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = BrandEmerald
+                                color = accentText
                             )
                             Text(
                                 text = "Tắt ngay",
@@ -1064,7 +1124,7 @@ private fun SleepTimerPickerDialog(
                     ) {
                         Text(
                             text = formatMinutesLabel(minutes),
-                            color = BrandEmerald,
+                            color = accentText,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.ExtraBold,
                             textAlign = TextAlign.Center,
@@ -1237,11 +1297,246 @@ private fun MusicMiniProgressBar(
 }
 
 @Composable
+private fun MusicQueueDialog(
+    playlist: List<DownloadedMediaItem>,
+    currentIndex: Int,
+    isPlaying: Boolean,
+    onSelectTrack: (Int) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val activeAccent = if (isDark) BrandPink else Color(0xFFBE185D)
+    val deviceAccent = if (isDark) BrandViolet else Color(0xFF6D28D9)
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = (currentIndex - 2).coerceAtLeast(0)
+    )
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 12.dp, vertical = 20.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            val dialogMaxHeight = (maxHeight * 0.84f).coerceIn(320.dp, 680.dp)
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 560.dp)
+                    .heightIn(max = dialogMaxHeight),
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 8.dp
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(24.dp))
+                ) {
+                    // Spacious Header
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 18.dp, end = 10.dp, top = 14.dp, bottom = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "Danh sách phát",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.primaryContainer
+                                ) {
+                                    Text(
+                                        text = "${playlist.size} bài",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                            if (currentIndex in playlist.indices) {
+                                Text(
+                                    text = "Đang chọn bài ${currentIndex + 1} / ${playlist.size}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        IconButton(onClick = onDismiss) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Đóng",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    // Wide Scrollable Playlist with Rich Track Details
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f, fill = false),
+                        verticalArrangement = Arrangement.spacedBy(7.dp),
+                        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 14.dp)
+                    ) {
+                        itemsIndexed(playlist, key = { idx, it -> "${idx}_${it.uri}" }) { idx, track ->
+                            val isCurrent = idx == currentIndex
+                            val cleanTitle = remember(track.displayName) {
+                                LibraryThumbnailCache.cleanTrackTitle(track.displayName)
+                            }
+                            val extLabel = remember(track.displayName) {
+                                track.displayName.substringAfterLast('.', "AUDIO").uppercase().take(5)
+                            }
+                            val durLabel = remember(track.durationMs) {
+                                LibraryThumbnailCache.formatDuration(track.durationMs)
+                            }
+                            val sizeLabel = remember(track.sizeBytes) {
+                                Formatter.formatShortFileSize(context, track.sizeBytes)
+                            }
+
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .border(
+                                        width = if (isCurrent) 1.25.dp else 0.75.dp,
+                                        color = if (isCurrent) activeAccent.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outlineVariant,
+                                        shape = RoundedCornerShape(14.dp)
+                                    )
+                                    .clickable { onSelectTrack(idx) },
+                                color = if (isCurrent) {
+                                    BrandViolet.copy(alpha = if (isDark) 0.22f else 0.10f)
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerLow
+                                }
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(30.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                if (isCurrent) activeAccent.copy(alpha = 0.18f)
+                                                else MaterialTheme.colorScheme.surfaceContainerHigh
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = if (isCurrent) "▶" else "${idx + 1}",
+                                            color = if (isCurrent) activeAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            fontSize = if (isCurrent) 12.sp else 11.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = cleanTitle,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
+                                            color = if (isCurrent) activeAccent else MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Surface(
+                                                shape = RoundedCornerShape(5.dp),
+                                                color = MaterialTheme.colorScheme.surfaceContainerHighest
+                                            ) {
+                                                Text(
+                                                    text = extLabel,
+                                                    fontSize = 9.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+                                                )
+                                            }
+                                            if (track.isFromDevice) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(5.dp),
+                                                    color = deviceAccent.copy(alpha = 0.14f)
+                                                ) {
+                                                    Text(
+                                                        text = "Trong máy",
+                                                        fontSize = 9.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = deviceAccent,
+                                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+                                                    )
+                                                }
+                                            }
+                                            val meta = if (durLabel.isNotEmpty()) "$durLabel • $sizeLabel" else sizeLabel
+                                            Text(
+                                                text = meta,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+
+                                    if (isCurrent) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = activeAccent.copy(alpha = 0.16f)
+                                        ) {
+                                            Text(
+                                                text = if (isPlaying) "Đang phát" else "Tạm dừng",
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = activeAccent,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun MusicFullSeekSection(
     durationMs: Int,
     isDark: Boolean,
     primaryText: Color,
     secondaryText: Color,
+    glassSurface: Color,
+    glassBorder: Color,
     sliderTrackInactive: Color
 ) {
     val context = LocalContext.current
@@ -1251,30 +1546,88 @@ private fun MusicFullSeekSection(
     val displayPos = if (isSeeking) dragPos else livePositionMs
     val safeDuration = durationMs.coerceAtLeast(1)
 
-    Slider(
-        value = displayPos.coerceIn(0, safeDuration).toFloat(),
-        onValueChange = {
-            isSeeking = true
-            dragPos = it.toInt()
-        },
-        onValueChangeFinished = {
-            MusicPlayerController.seekTo(context, dragPos)
-            isSeeking = false
-        },
-        valueRange = 0f..safeDuration.toFloat(),
-        colors = SliderDefaults.colors(
-            thumbColor = if (isDark) Color.White else BrandViolet,
-            activeTrackColor = BrandPink,
-            inactiveTrackColor = sliderTrackInactive
-        )
-    )
-
-    Row(
+    Column(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween
+        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        Text(formatMillis(displayPos), color = primaryText, fontSize = 12.sp)
-        Text(formatMillis(durationMs), color = secondaryText, fontSize = 12.sp)
+        Slider(
+            value = displayPos.coerceIn(0, safeDuration).toFloat(),
+            onValueChange = {
+                isSeeking = true
+                dragPos = it.toInt()
+            },
+            onValueChangeFinished = {
+                MusicPlayerController.seekTo(context, dragPos)
+                isSeeking = false
+            },
+            valueRange = 0f..safeDuration.toFloat(),
+            colors = SliderDefaults.colors(
+                thumbColor = if (isDark) Color.White else BrandViolet,
+                activeTrackColor = BrandPink,
+                inactiveTrackColor = sliderTrackInactive
+            )
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = formatMillis(displayPos),
+                color = primaryText,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium
+            )
+
+            // Dedicated -10s / +10s Quick Seek Pills (always crisp & reachable on any screen width!)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .border(0.75.dp, glassBorder, CircleShape)
+                        .clickable { MusicPlayerController.seekBy(context, -10_000) },
+                    color = glassSurface
+                ) {
+                    Text(
+                        text = "−10s",
+                        color = primaryText,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 5.dp)
+                    )
+                }
+                Surface(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .border(0.75.dp, glassBorder, CircleShape)
+                        .clickable { MusicPlayerController.seekBy(context, 10_000) },
+                    color = glassSurface
+                ) {
+                    Text(
+                        text = "+10s",
+                        color = primaryText,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 5.dp)
+                    )
+                }
+            }
+
+            Text(
+                text = formatMillis(durationMs),
+                color = secondaryText,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium
+            )
+        }
     }
 }
 
