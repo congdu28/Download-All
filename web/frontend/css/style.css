@@ -875,6 +875,45 @@ select:focus, textarea:focus, input[type="search"]:focus, input[type="password"]
   font-size: 0.8rem;
 }
 
+.safe-helper-card {
+  border-color: rgba(16, 185, 129, 0.35);
+  background: linear-gradient(180deg, rgba(16, 185, 129, 0.06) 0%, var(--surface) 100%);
+}
+
+.bookmarklet-box {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--surface-low);
+  border: 1px dashed var(--border);
+}
+
+.bookmarklet-steps ol {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  line-height: 1.55;
+}
+
+.bookmarklet-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.bookmarklet-drag {
+  cursor: grab;
+  user-select: none;
+}
+
+.bookmarklet-drag:active {
+  cursor: grabbing;
+}
+
 /* Switch */
 .switch {
   position: relative;

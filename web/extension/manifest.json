@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "Download All Helper (An toàn)",
+  "version": "1.0.0",
+  "description": "Tải nhanh video từ tab bạn đang xem (kể cả Facebook nhóm kín) trực tiếp về máy — tuyệt đối không đọc hay gửi Cookie.",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "downloads",
+    "storage"
+  ],
+  "action": {
+    "default_title": "Download All Helper",
+    "default_popup": "popup.html"
+  }
+}

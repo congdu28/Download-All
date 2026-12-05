@@ -1,3 +1,5 @@
+import html as html_lib
+import re
 import secrets
 import threading
 import time
@@ -109,6 +111,122 @@ def _fetch_tiktok_fast_meta(url: str) -> Optional[dict]:
     return None
 
 
+def _facebook_url_candidates(url: str) -> List[str]:
+    """Generate normalized Facebook URL variants (e.g. /reel/<id> -> /watch/?v=<id>) for public reels."""
+    candidates = [url]
+    m = re.search(r"facebook\.com/(?:reel|reels|videos|watch)/(\d+)", url, re.IGNORECASE)
+    if not m:
+        m = re.search(r"[?&]v=(\d+)", url, re.IGNORECASE)
+    if m:
+        vid_id = m.group(1)
+        for alt in (
+            f"https://www.facebook.com/watch/?v={vid_id}",
+            f"https://m.facebook.com/watch/?v={vid_id}",
+        ):
+            if alt not in candidates:
+                candidates.append(alt)
+    return candidates
+
+
+def _unescape_fb_url(raw: str) -> str:
+    s = raw.replace("\\/", "/").replace("\\u0026", "&").replace("\\u0025", "%")
+    s = html_lib.unescape(s)
+    return s.strip()
+
+
+def _extract_facebook_public_html(url: str) -> Optional[dict]:
+    """Zero-cookie public Facebook Reel/Video HTML fallback when yt-dlp hits login wall."""
+    headers = {
+        "User-Agent": DESKTOP_UA,
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "vi-VN,vi;q=0.9,en-US;q=0.8,en;q=0.7",
+        "Sec-Fetch-Dest": "document",
+        "Sec-Fetch-Mode": "navigate",
+        "Sec-Fetch-Site": "none",
+        "Upgrade-Insecure-Requests": "1",
+    }
+    patterns = (
+        ("HD", r'"browser_native_hd_url"\s*:\s*"(https?:[^"]+)"'),
+        ("HD", r'"playable_url_quality_hd"\s*:\s*"(https?:[^"]+)"'),
+        ("HD", r'"hd_src"\s*:\s*"(https?:[^"]+)"'),
+        ("SD", r'"browser_native_sd_url"\s*:\s*"(https?:[^"]+)"'),
+        ("SD", r'"playable_url"\s*:\s*"(https?:[^"]+)"'),
+        ("SD", r'"sd_src"\s*:\s*"(https?:[^"]+)"'),
+    )
+    try:
+        with httpx.Client(timeout=10.0, follow_redirects=True, headers=headers) as client:
+            for cand in _facebook_url_candidates(url):
+                resp = client.get(cand)
+                text = resp.text or ""
+                if not text:
+                    continue
+                found_url = None
+                quality_tag = "MP4"
+                for q_tag, pat in patterns:
+                    hit = re.search(pat, text)
+                    if hit:
+                        u = _unescape_fb_url(hit.group(1))
+                        if u.startswith("http"):
+                            found_url = u
+                            quality_tag = q_tag
+                            break
+                if found_url:
+                    title_m = re.search(r'<meta\s+property="og:title"\s+content="([^"]+)"', text)
+                    thumb_m = re.search(r'<meta\s+property="og:image"\s+content="([^"]+)"', text)
+                    title = html_lib.unescape(title_m.group(1)).strip() if title_m else "Facebook Video"
+                    thumb = html_lib.unescape(thumb_m.group(1)).strip() if thumb_m else None
+                    return {
+                        "url": found_url,
+                        "title": title,
+                        "thumbnail": thumb,
+                        "ext": "mp4",
+                        "height": 1080 if quality_tag == "HD" else 720,
+                        "http_headers": {"User-Agent": DESKTOP_UA},
+                    }
+    except Exception:
+        return None
+    return None
+
+
+def _extract_info_smart(url: str, opts: dict, platform: str) -> dict:
+    """Run yt-dlp with Facebook public Reel URL-normalization & zero-cookie HTML fallback."""
+    candidates = _facebook_url_candidates(url) if platform == "Facebook" else [url]
+    last_exc: Optional[Exception] = None
+
+    for cand in candidates:
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                info = ydl.extract_info(cand, download=False)
+                if info:
+                    return info
+        except Exception as exc:
+            last_exc = exc
+
+    if platform == "Facebook":
+        fb_info = _extract_facebook_public_html(url)
+        if fb_info:
+            return fb_info
+
+    msg = str(last_exc or "")
+    lower_msg = msg.lower()
+    if platform == "Facebook" and (
+        "no video found" in lower_msg
+        or "logged-in" in lower_msg
+        or "login" in lower_msg
+        or "private" in lower_msg
+        or "cannot parse data" in lower_msg
+    ):
+        raise ValueError(
+            "Video Facebook này yêu cầu đăng nhập hoặc ở chế độ riêng tư. "
+            "Để bảo vệ tài khoản (không cần gửi cookie lên server), hãy mở video trên Chrome/Edge và dùng "
+            "Bookmarklet / Tiện ích Download All ở mục Cài đặt."
+        )
+
+    if last_exc:
+        raise last_exc
+    raise ValueError("Không thể trích xuất thông tin từ liên kết này.")
+
+
 def _base_ydl_opts(use_cookies: bool, is_youtube: bool = False) -> dict:
     opts: dict = {
         "quiet": True,
@@ -166,8 +284,7 @@ def fetch_link_metadata(url: str, use_cookies: bool = True) -> LinkMetadata:
     opts["extract_flat"] = "in_playlist"
     opts["skip_download"] = True
 
-    with yt_dlp.YoutubeDL(opts) as ydl:
-        info = ydl.extract_info(url, download=False)
+    info = _extract_info_smart(url, opts, platform)
 
     if not info:
         raise ValueError("Không thể trích xuất thông tin từ liên kết này.")
@@ -281,8 +398,7 @@ def resolve_preview_stream(
     opts["skip_download"] = True
     opts["format"] = fmt_selector
 
-    with yt_dlp.YoutubeDL(opts) as ydl:
-        info = ydl.extract_info(url, download=False)
+    info = _extract_info_smart(url, opts, platform)
 
     if not info:
         raise ValueError("Không lấy được luồng phát trực tuyến.")
@@ -332,6 +448,29 @@ def resolve_direct_download(req: DownloadRequest) -> DirectDownloadResponse:
         raise ValueError("Liên kết không hợp lệ hoặc không được phép truy cập.")
 
     platform = detect_platform(url)
+
+    # 0. Direct media URL fast-path (e.g. CDN .mp4/.m4a handed off from Bookmarklet/Extension)
+    path_lower = url.lower().split("?", 1)[0]
+    if path_lower.endswith(DIRECT_VIDEO_EXTS) or path_lower.endswith(DIRECT_AUDIO_EXTS):
+        is_aud = path_lower.endswith(DIRECT_AUDIO_EXTS) or req.media_type == MediaType.AUDIO
+        ext = path_lower.rsplit(".", 1)[-1]
+        fname = sanitize_filename("Download All Media", ext, "media")
+        tok = sign_download_token({"u": url, "f": fname, "h": {"User-Agent": DESKTOP_UA}})
+        return DirectDownloadResponse(
+            platform=platform,
+            title=fname,
+            items=[
+                DirectDownloadItem(
+                    title=fname,
+                    filename=fname,
+                    url=url,
+                    download_token=tok,
+                    kind="AUDIO" if is_aud else "VIDEO",
+                    quality=ext.upper(),
+                    ext=ext,
+                )
+            ],
+        )
 
     # 1. Image mode
     if req.media_type == MediaType.IMAGE:
@@ -439,8 +578,7 @@ def resolve_direct_download(req: DownloadRequest) -> DirectDownloadResponse:
     opts["skip_download"] = True
     opts["format"] = fmt
 
-    with yt_dlp.YoutubeDL(opts) as ydl:
-        info = ydl.extract_info(url, download=False)
+    info = _extract_info_smart(url, opts, platform)
 
     if not info:
         raise ValueError("Không lấy được liên kết tải trực tiếp.")

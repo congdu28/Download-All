@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <title>Download All Helper</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      width: 340px;
+      background: #080c15;
+      color: #f8fafc;
+      font-family: "Google Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+      padding: 14px;
+    }
+    .hdr {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 800;
+      font-size: 14px;
+    }
+    .logo {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, #06b6d4, #3b82f6, #8b5cf6);
+      display: grid;
+      place-items: center;
+      color: #fff;
+      font-size: 14px;
+    }
+    .pill {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: rgba(16, 185, 129, 0.18);
+      color: #10b981;
+    }
+    .muted {
+      color: #94a3b8;
+      font-size: 12px;
+      line-height: 1.45;
+      margin: 0 0 10px;
+    }
+    .list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 220px;
+      overflow-y: auto;
+      margin-bottom: 12px;
+    }
+    .btn {
+      width: 100%;
+      border: 1px solid transparent;
+      border-radius: 10px;
+      padding: 9px 12px;
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+      color: #fff;
+      text-align: center;
+    }
+    .btn-primary {
+      background: linear-gradient(135deg, #06b6d4, #3b82f6);
+    }
+    .btn-secondary {
+      background: #162033;
+      border-color: #28354d;
+      color: #e2e8f0;
+    }
+    .btn:disabled { opacity: 0.6; cursor: not-allowed; }
+    .divider {
+      border-top: 1px solid #1e293b;
+      margin: 10px 0;
+      padding-top: 10px;
+    }
+    label {
+      display: block;
+      font-size: 11px;
+      color: #94a3b8;
+      margin-bottom: 4px;
+    }
+    input {
+      width: 100%;
+      background: #0d1320;
+      border: 1px solid #28354d;
+      color: #f8fafc;
+      border-radius: 8px;
+      padding: 7px 9px;
+      font-size: 12px;
+      font-family: inherit;
+      margin-bottom: 8px;
+    }
+  </style>
+</head>
+<body>
+  <div class="hdr">
+    <div class="brand">
+      <span class="logo">⬇</span>
+      <span>Download All</span>
+    </div>
+    <span class="pill">0% Cookie</span>
+  </div>
+
+  <p id="statusText" class="muted">Đang quét luồng video trên tab hiện tại...</p>
+  <div id="videoList" class="list"></div>
+
+  <div class="divider">
+    <label for="webUrlInput">Địa chỉ Download All Web của bạn (tùy chọn):</label>
+    <input id="webUrlInput" type="url" placeholder="https://your-app.vercel.app" />
+    <button id="sendToWebBtn" class="btn btn-secondary">↗ Gửi link tab này sang Download All Web</button>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

@@ -119,11 +119,201 @@
 
   async function bootWorkspace() {
     hideAuthOverlay();
+    setupBookmarklet();
     await loadEngineInfo();
     if (!state.serverlessMode) {
       connectSSE();
     }
     await loadLibrary();
+    handleIncomingQueryParams();
+  }
+
+  function buildBookmarkletCode() {
+    const appOrigin = window.location.origin;
+    // Zero-cookie client-side extractor: reads only public/rendered video URLs from current tab DOM
+    const fn = function (origin) {
+      const id = "__da_helper_panel__";
+      const old = document.getElementById(id);
+      if (old) old.remove();
+
+      const unesc = (s) =>
+        s
+          .replace(/\\\//g, "/")
+          .replace(/\\u0026/g, "&")
+          .replace(/\\u0025/g, "%")
+          .replace(/&amp;/g, "&");
+
+      const pageText = Array.from(document.scripts || [])
+        .map((s) => s.textContent || "")
+        .join("\n");
+      const currentId = (location.href.match(/(?:reel|reels|videos|v=)\/?(\d{6,})/) || [])[1] || "";
+
+      const patterns = [
+        ["HD", /"browser_native_hd_url"\s*:\s*"(https?:[^"]+)"/g],
+        ["HD", /"playable_url_quality_hd"\s*:\s*"(https?:[^"]+)"/g],
+        ["HD", /"hd_src"\s*:\s*"(https?:[^"]+)"/g],
+        ["SD", /"browser_native_sd_url"\s*:\s*"(https?:[^"]+)"/g],
+        ["SD", /"playable_url"\s*:\s*"(https?:[^"]+)"/g],
+        ["SD", /"sd_src"\s*:\s*"(https?:[^"]+)"/g],
+      ];
+
+      const found = [];
+      const seen = new Set();
+      const pushUrl = (label, raw, score) => {
+        const u = unesc(raw || "").trim();
+        if (!u.startsWith("http") || seen.has(u)) return;
+        seen.add(u);
+        found.push({ label, url: u, score });
+      };
+
+      // Prioritize matches near current Reel/Video ID if present
+      let searchBlocks = [pageText];
+      if (currentId && pageText.includes(currentId)) {
+        const idx = pageText.indexOf(currentId);
+        searchBlocks = [pageText.slice(Math.max(0, idx - 6000), idx + 14000), pageText];
+      }
+
+      searchBlocks.forEach((blk, bIdx) => {
+        patterns.forEach(([lbl, re]) => {
+          re.lastIndex = 0;
+          let m;
+          while ((m = re.exec(blk)) !== null) {
+            pushUrl(lbl, m[1], (bIdx === 0 ? 10 : 0) + (lbl === "HD" ? 5 : 1));
+            if (found.length >= 12) break;
+          }
+        });
+      });
+
+      document.querySelectorAll("video").forEach((v) => {
+        const src = v.currentSrc || v.src || "";
+        if (src.startsWith("http")) pushUrl("Video", src, 8);
+      });
+
+      found.sort((a, b) => b.score - a.score);
+      const top = found.slice(0, 6);
+      const cleanTitle = (document.title || "video").replace(/[<>:"/\\|?*\r\n]+/g, " ").trim().slice(0, 90) || "video";
+
+      const box = document.createElement("div");
+      box.id = id;
+      box.style.cssText =
+        "position:fixed;right:18px;bottom:18px;z-index:2147483647;width:340px;max-width:92vw;background:#0f172a;color:#f8fafc;border:1px solid #38bdf8;border-radius:16px;padding:14px;font-family:'Google Sans',system-ui,sans-serif;box-shadow:0 20px 50px rgba(0,0,0,.55);";
+
+      const hdr = document.createElement("div");
+      hdr.style.cssText = "display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;";
+      hdr.innerHTML = `<strong style="font-size:14px;color:#38bdf8">⚡ Download All (An toàn)</strong>`;
+      const closeBtn = document.createElement("button");
+      closeBtn.textContent = "✕";
+      closeBtn.style.cssText = "background:#1e293b;color:#f8fafc;border:none;border-radius:8px;width:28px;height:28px;cursor:pointer;";
+      closeBtn.onclick = () => box.remove();
+      hdr.appendChild(closeBtn);
+      box.appendChild(hdr);
+
+      const statusEl = document.createElement("div");
+      statusEl.style.cssText = "font-size:12px;color:#94a3b8;margin-bottom:10px;";
+      statusEl.textContent = top.length
+        ? `Tìm thấy ${top.length} luồng video trực tiếp (0% Cookie):`
+        : "Không tìm thấy luồng MP4 trực tiếp trên trang này. Hãy bấm phát video rồi thử lại, hoặc gửi link trang sang Download All.";
+      box.appendChild(statusEl);
+
+      const list = document.createElement("div");
+      list.style.cssText = "display:flex;flex-direction:column;gap:8px;max-height:260px;overflow:auto;";
+
+      top.forEach((item, idx) => {
+        const row = document.createElement("div");
+        row.style.cssText = "display:flex;gap:6px;align-items:center;";
+
+        const dlBtn = document.createElement("button");
+        dlBtn.textContent = `⬇ Lưu ${item.label} #${idx + 1}`;
+        dlBtn.style.cssText =
+          "flex:1;padding:8px 10px;border:none;border-radius:10px;background:linear-gradient(135deg,#06b6d4,#3b82f6);color:#fff;font-weight:700;font-size:12px;cursor:pointer;";
+        dlBtn.onclick = async () => {
+          dlBtn.disabled = true;
+          dlBtn.textContent = "⏳ Đang tải về máy...";
+          try {
+            const r = await fetch(item.url);
+            if (!r.ok) throw new Error("HTTP " + r.status);
+            const blob = await r.blob();
+            const bu = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = bu;
+            a.download = `${cleanTitle}_${item.label}.mp4`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(bu), 15000);
+            dlBtn.textContent = "✅ Đã lưu về máy!";
+          } catch (_) {
+            // Fallback: send ONLY the CDN video URL (no cookies) to Download All Web
+            window.open(`${origin}/?media=${encodeURIComponent(item.url)}&title=${encodeURIComponent(cleanTitle)}`, "_blank");
+            dlBtn.textContent = "↗ Đã chuyển sang Download All";
+          } finally {
+            dlBtn.disabled = false;
+          }
+        };
+
+        const openBtn = document.createElement("button");
+        openBtn.textContent = "↗ Web";
+        openBtn.title = "Mở trên Download All Web (chỉ gửi link CDN, không gửi cookie)";
+        openBtn.style.cssText =
+          "padding:8px 10px;border:1px solid #334155;border-radius:10px;background:#1e293b;color:#e2e8f0;font-size:12px;font-weight:600;cursor:pointer;";
+        openBtn.onclick = () => {
+          window.open(`${origin}/?media=${encodeURIComponent(item.url)}&title=${encodeURIComponent(cleanTitle)}`, "_blank");
+        };
+
+        row.appendChild(dlBtn);
+        row.appendChild(openBtn);
+        list.appendChild(row);
+      });
+
+      if (!top.length) {
+        const sendPageBtn = document.createElement("button");
+        sendPageBtn.textContent = "↗ Gửi link trang sang Download All Web";
+        sendPageBtn.style.cssText =
+          "width:100%;padding:9px 12px;border:none;border-radius:10px;background:linear-gradient(135deg,#06b6d4,#3b82f6);color:#fff;font-weight:700;font-size:12px;cursor:pointer;";
+        sendPageBtn.onclick = () => {
+          window.open(`${origin}/?url=${encodeURIComponent(location.href)}`, "_blank");
+        };
+        list.appendChild(sendPageBtn);
+      }
+
+      box.appendChild(list);
+      document.body.appendChild(box);
+    };
+    return `javascript:(${fn.toString()})(${JSON.stringify(appOrigin)});`;
+  }
+
+  function setupBookmarklet() {
+    const link = $("bookmarkletLink");
+    if (!link) return;
+    const code = buildBookmarkletCode();
+    link.setAttribute("href", code);
+    link.addEventListener("click", (e) => {
+      e.preventDefault();
+      toast("Hãy kéo nút này thả lên thanh dấu trang (Ctrl+Shift+B), đừng bấm trực tiếp ở đây!", "info");
+    });
+  }
+
+  function handleIncomingQueryParams() {
+    const params = new URLSearchParams(window.location.search);
+    const mediaUrl = params.get("media");
+    const pageUrl = params.get("url");
+    const customTitle = params.get("title") || "";
+
+    if (mediaUrl || pageUrl) {
+      window.history.replaceState({}, "", window.location.pathname);
+    }
+    if (mediaUrl) {
+      $("mainInput").value = mediaUrl;
+      $("clearInputBtn").classList.remove("hidden");
+      setInputMode("url");
+      toast(customTitle ? `Đang tải: ${customTitle}` : "Đang tải video từ trình duyệt...", "info");
+      enqueueDownload(mediaUrl);
+    } else if (pageUrl) {
+      $("mainInput").value = pageUrl;
+      $("clearInputBtn").classList.remove("hidden");
+      setInputMode("url");
+      analyzeUrl(pageUrl);
+    }
   }
 
   // ─── Navigation ──────────────────────────────────────────────────────────
@@ -759,6 +949,10 @@
             )
             .join("");
 
+        const isPrivateErr =
+          t.status === "FAILED" &&
+          /riêng tư|đăng nhập|logged-in|no video found/i.test(t.error || "");
+
         return `
           <div class="task-card">
             <div class="task-top">
@@ -784,6 +978,11 @@
               <div class="progress-fill" style="width:${Math.max(0, Math.min(100, t.progress || 0))}%"></div>
             </div>
             <div class="muted small-text">${escapeHtml(t.error || t.status_line)}</div>
+            ${
+              isPrivateErr
+                ? `<div class="task-files"><button class="btn btn-secondary small js-open-safe-helper">🛡️ Dùng công cụ tải an toàn (không dùng Cookie)</button></div>`
+                : ""
+            }
             ${fileButtons ? `<div class="task-files">${fileButtons}</div>` : ""}
           </div>`;
       })
@@ -808,6 +1007,14 @@
     container.querySelectorAll(".js-play-file").forEach((btn) => {
       btn.addEventListener("click", () => {
         playLibraryFile(btn.dataset.fid, btn.dataset.kind, btn.dataset.name);
+      });
+    });
+
+    container.querySelectorAll(".js-open-safe-helper").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        switchTab("settings");
+        const card = $("safeHelperCard");
+        if (card) card.scrollIntoView({ behavior: "smooth", block: "center" });
       });
     });
   }
@@ -1323,6 +1530,15 @@
       saveLocalHistory([]);
       loadLibrary();
       toast("Đã xóa toàn bộ lịch sử.", "ok");
+    });
+
+    $("copyBookmarkletBtn").addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(buildBookmarkletCode());
+        toast("Đã sao chép mã Bookmarklet! Tạo dấu trang mới rồi dán vào ô URL.", "ok");
+      } catch (_) {
+        toast("Không thể sao chép tự động. Hãy kéo thả nút xanh lên thanh dấu trang.", "info");
+      }
     });
 
     // Settings actions
