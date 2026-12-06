@@ -72,6 +72,7 @@ data class MusicPlayerState(
     val repeatMode: RepeatMode = RepeatMode.OFF,
     val playbackSpeed: Float = 1.0f,
     val hiFiBoostEnabled: Boolean = true,
+    val streamQualityLabel: String? = null,
     val errorMessage: String? = null
 ) {
     val currentItem: DownloadedMediaItem?
@@ -418,6 +419,7 @@ class MusicPlaybackService : Service() {
                 isPlaying = false,
                 isPreparing = true,
                 durationMs = 0,
+                streamQualityLabel = null,
                 errorMessage = null
             )
         }
@@ -563,6 +565,7 @@ class MusicPlaybackService : Service() {
                         isPreparing = false,
                         durationMs = dur,
                         isPlaying = true,
+                        streamQualityLabel = onlineStream?.qualityLabel,
                         errorMessage = null
                     )
                 }

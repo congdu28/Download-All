@@ -20,7 +20,8 @@ data class LyricsResult(
     val artistName: String,
     val syncedLines: List<LyricLine> = emptyList(),
     val plainLyrics: String = "",
-    val source: String = "LRCLIB"
+    val source: String = "LRCLIB",
+    val durationSec: Double = 0.0
 ) {
     val hasSynced: Boolean get() = syncedLines.isNotEmpty()
     val hasLyrics: Boolean get() = syncedLines.isNotEmpty() || plainLyrics.isNotBlank()
@@ -28,12 +29,12 @@ data class LyricsResult(
 
 /**
  * Lightweight, zero-API-key Lyrics engine powered by LRCLIB (synced LRC + plain lyrics)
- * with Lyrics.ovh fallback and smart YouTube title normalization.
+ * with Lyrics.ovh fallback, multi-candidate version matching, and smart YouTube title normalization.
  */
 object LyricsFetcher {
 
     private const val UA = "DownloadAll-Android/2.8 (https://lrclib.net)"
-    private val cache = LruCache<String, LyricsResult>(30)
+    private val cache = LruCache<String, List<LyricsResult>>(30)
 
     private val NOISE_PARENS_REGEX = Regex(
         """[\(\[\{][^)\]\}]*(?:official|music\s*video|lyric|lyrics|audio|mv|hd|4k|8k|video|visualizer|prod\.?|remix|cover|live|acoustic|karaoke|beat|sped\s*up|slowed|reverb|full|ver\.?|version|topic|vietsub|engsub)[^)\]\}]*[\)\]\}]""",
@@ -46,6 +47,7 @@ object LyricsFetcher {
     )
     private val FEAT_REGEX = Regex("""\b(?:ft\.?|feat\.?|featuring)\b.*$""", RegexOption.IGNORE_CASE)
     private val LRC_TAG_REGEX = Regex("""\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?]""")
+    private val LRC_OFFSET_REGEX = Regex("""\[offset:\s*([+-]?\d+)\s*]""", RegexOption.IGNORE_CASE)
 
     /**
      * Produces a clean default search query from a raw track title & optional artist.
@@ -88,55 +90,61 @@ object LyricsFetcher {
             .trim(' ', '-', '–', '—', '|', '/', ':')
     }
 
-    suspend fun searchLyrics(
+    suspend fun searchLyricsCandidates(
         query: String,
         durationMs: Int = 0
-    ): Result<LyricsResult?> = withContext(Dispatchers.IO) {
+    ): Result<List<LyricsResult>> = withContext(Dispatchers.IO) {
         val normalized = query.trim().replace(Regex("""\s+"""), " ")
-        if (normalized.isBlank()) return@withContext Result.success(null)
+        if (normalized.isBlank()) return@withContext Result.success(emptyList())
 
-        val cacheKey = normalized.lowercase()
+        val durationBucket = if (durationMs > 1000) (durationMs / 5000) else 0
+        val cacheKey = "${normalized.lowercase()}|$durationBucket"
         cache.get(cacheKey)?.let { return@withContext Result.success(it) }
 
         runCatching {
             val durationSec = if (durationMs > 1000) durationMs / 1000.0 else 0.0
+            val collected = mutableListOf<LyricsResult>()
 
-            // 1. Primary: LRCLIB full-text search
-            var found = queryLrcLib(normalized, durationSec)
+            // 1. Primary: LRCLIB full-text search (collects top scored candidates)
+            collected += queryLrcLibCandidates(normalized, durationSec)
 
-            // 2. If query has "Artist - Title" or "Title - Artist", also try structured & title-only searches
-            if (found == null) {
+            // 2. If query has "Artist - Title" or "Title - Artist", try structured/split fallback
+            if (collected.isEmpty()) {
                 val sepMatch = Regex("""\s[-–—]\s""").find(normalized)
                 if (sepMatch != null) {
                     val left = normalized.substring(0, sepMatch.range.first).replace(FEAT_REGEX, "").trim()
                     val right = normalized.substring(sepMatch.range.last + 1).replace(FEAT_REGEX, "").trim()
                     if (left.isNotBlank() && right.isNotBlank()) {
-                        found = queryLrcLib("$right $left", durationSec)
-                            ?: queryLrcLib(right, durationSec)
-                            ?: queryLrcLib(left, durationSec)
-                            ?: queryLyricsOvh(left, right)
-                            ?: queryLyricsOvh(right, left)
+                        collected += queryLrcLibCandidates("$right $left", durationSec)
+                        if (collected.isEmpty()) collected += queryLrcLibCandidates(right, durationSec)
+                        if (collected.isEmpty()) collected += queryLrcLibCandidates(left, durationSec)
+                        if (collected.isEmpty()) {
+                            (queryLyricsOvh(left, right) ?: queryLyricsOvh(right, left))?.let { collected += it }
+                        }
                     }
                 }
             }
 
-            if (found != null && found.hasLyrics) {
-                cache.put(cacheKey, found)
+            val deduped = collected
+                .filter { it.hasLyrics }
+                .distinctBy { "${it.trackName.lowercase()}|${it.artistName.lowercase()}|${it.durationSec.toInt()}|${it.hasSynced}" }
+                .take(5)
+
+            if (deduped.isNotEmpty()) {
+                cache.put(cacheKey, deduped)
             }
-            found
+            deduped
         }
     }
 
-    private fun queryLrcLib(query: String, targetDurationSec: Double): LyricsResult? {
+    private fun queryLrcLibCandidates(query: String, targetDurationSec: Double): List<LyricsResult> {
         val encoded = URLEncoder.encode(query, "UTF-8")
-        val body = httpGet("https://lrclib.net/api/search?q=$encoded") ?: return null
-        val arr = runCatching { JSONArray(body) }.getOrNull() ?: return null
-        if (arr.length() == 0) return null
+        val body = httpGet("https://lrclib.net/api/search?q=$encoded") ?: return emptyList()
+        val arr = runCatching { JSONArray(body) }.getOrNull() ?: return emptyList()
+        if (arr.length() == 0) return emptyList()
 
-        var bestResult: LyricsResult? = null
-        var bestScore = Int.MIN_VALUE
-
-        val limit = minOf(arr.length(), 10)
+        val scored = mutableListOf<Pair<Int, LyricsResult>>()
+        val limit = minOf(arr.length(), 12)
         for (i in 0 until limit) {
             val obj = arr.optJSONObject(i) ?: continue
             val syncedRaw = obj.optString("syncedLyrics").takeIf { it.isNotBlank() && it != "null" }
@@ -144,33 +152,33 @@ object LyricsFetcher {
             val parsedSynced = if (syncedRaw != null) parseLrc(syncedRaw) else emptyList()
             if (parsedSynced.isEmpty() && plainRaw.isBlank()) continue
 
-            val dur = obj.optDouble("duration", 0.0)
+            val dur = obj.optDouble("duration", 0.0).takeIf { !it.isNaN() && it > 0.0 } ?: 0.0
             var score = 0
-            if (parsedSynced.isNotEmpty()) score += 100
+            if (parsedSynced.isNotEmpty()) score += 120
             if (targetDurationSec > 10.0 && dur > 10.0) {
                 val diff = abs(dur - targetDurationSec)
                 score += when {
-                    diff <= 4.0 -> 50
-                    diff <= 12.0 -> 25
-                    diff <= 30.0 -> 5
-                    else -> -20
+                    diff <= 2.5 -> 90
+                    diff <= 6.0 -> 60
+                    diff <= 15.0 -> 25
+                    diff <= 35.0 -> 0
+                    else -> -35
                 }
             }
-            // Prefer earlier search rank on ties
-            score -= i * 3
+            score -= i * 2
 
-            if (score > bestScore) {
-                bestScore = score
-                bestResult = LyricsResult(
+            scored.add(
+                score to LyricsResult(
                     trackName = obj.optString("trackName").ifBlank { query },
                     artistName = obj.optString("artistName").orEmpty(),
                     syncedLines = parsedSynced,
                     plainLyrics = plainRaw.trim(),
-                    source = "LRCLIB"
+                    source = "LRCLIB",
+                    durationSec = dur
                 )
-            }
+            )
         }
-        return bestResult
+        return scored.sortedByDescending { it.first }.map { it.second }
     }
 
     private fun queryLyricsOvh(artist: String, title: String): LyricsResult? {
@@ -190,6 +198,8 @@ object LyricsFetcher {
     }
 
     private fun parseLrc(raw: String): List<LyricLine> {
+        // Respect standard [offset:±ms] header if present in LRC
+        val globalOffsetMs = LRC_OFFSET_REGEX.find(raw)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
         val out = mutableListOf<LyricLine>()
         raw.lines().forEach { line ->
             val matches = LRC_TAG_REGEX.findAll(line).toList()
@@ -206,7 +216,7 @@ object LyricsFetcher {
                     2 -> (fracStr.toIntOrNull() ?: 0) * 10
                     else -> fracStr.take(3).toIntOrNull() ?: 0
                 }
-                val totalMs = (min * 60 + sec) * 1000 + ms
+                val totalMs = ((min * 60 + sec) * 1000 + ms - globalOffsetMs).coerceAtLeast(0)
                 out.add(LyricLine(timeMs = totalMs, text = text))
             }
         }

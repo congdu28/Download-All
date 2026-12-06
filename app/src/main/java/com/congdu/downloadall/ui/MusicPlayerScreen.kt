@@ -90,6 +90,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import com.congdu.downloadall.data.AppPreferences
 import com.congdu.downloadall.data.DownloadedMediaItem
 import com.congdu.downloadall.data.LibraryThumbnailCache
 import com.congdu.downloadall.data.LyricsFetcher
@@ -512,6 +513,7 @@ fun FullMusicPlayerOverlay(
 
     if (showLyricsDialog) {
         LyricsViewerDialog(
+            trackKey = currentItem.onlineSourceUrl ?: currentItem.uri.toString(),
             trackTitle = state.title.ifBlank { LibraryThumbnailCache.cleanTrackTitle(currentItem.displayName) },
             trackArtist = state.artist,
             durationMs = state.durationMs,
@@ -696,7 +698,8 @@ fun FullMusicPlayerOverlay(
                         modifier = Modifier.border(0.75.dp, glassBorder, RoundedCornerShape(8.dp))
                     ) {
                         val badgeLabel = if (currentItem.isOnlineStream) {
-                            "YouTube • Trực tuyến"
+                            val q = state.streamQualityLabel
+                            if (!q.isNullOrBlank()) "YouTube • $q" else "YouTube • Trực tuyến"
                         } else {
                             val extLabel = currentItem.displayName.substringAfterLast('.', "M4A").uppercase()
                             "$extLabel • ${Formatter.formatShortFileSize(context, currentItem.sizeBytes)}"
@@ -1337,16 +1340,19 @@ private fun MusicMiniProgressBar(
 
 @Composable
 private fun LyricsViewerDialog(
+    trackKey: String,
     trackTitle: String,
     trackArtist: String,
     durationMs: Int,
     onSeekTo: (Int) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val activeAccent = if (isDark) BrandPink else Color(0xFFBE185D)
     val syncBadgeColor = if (isDark) BrandCyan else Color(0xFF0284C7)
+    val emeraldAccent = if (isDark) BrandEmerald else Color(0xFF047857)
 
     val defaultQuery = remember(trackTitle, trackArtist) {
         LyricsFetcher.buildDefaultQuery(trackTitle, trackArtist)
@@ -1356,28 +1362,44 @@ private fun LyricsViewerDialog(
     var searchTrigger by remember { mutableIntStateOf(0) }
 
     var isLoading by remember { mutableStateOf(true) }
-    var lyricsResult by remember { mutableStateOf<LyricsResult?>(null) }
+    var candidates by remember { mutableStateOf<List<LyricsResult>>(emptyList()) }
+    var selectedCandidateIdx by remember { mutableIntStateOf(0) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    // Per-track saved sync offset (ms): positive = lyrics delayed (for MV intro), negative = lyrics earlier
+    var offsetMs by remember(trackKey) { mutableIntStateOf(AppPreferences.getLyricsOffsetMs(context, trackKey)) }
+    var isCalibratingLine by remember { mutableStateOf(false) }
+
+    val updateOffset: (Int) -> Unit = { newOffset ->
+        val clamped = newOffset.coerceIn(-120_000, 120_000)
+        offsetMs = clamped
+        AppPreferences.setLyricsOffsetMs(context, trackKey, clamped)
+    }
+
+    val lyricsResult = candidates.getOrNull(selectedCandidateIdx)
 
     LaunchedEffect(activeQuery, searchTrigger) {
         if (activeQuery.isBlank()) {
             isLoading = false
-            lyricsResult = null
+            candidates = emptyList()
+            selectedCandidateIdx = 0
             errorMsg = "Hãy nhập tên bài hát để tìm lời."
             return@LaunchedEffect
         }
         isLoading = true
         errorMsg = null
-        LyricsFetcher.searchLyrics(activeQuery, durationMs)
-            .onSuccess { res ->
-                lyricsResult = res
+        LyricsFetcher.searchLyricsCandidates(activeQuery, durationMs)
+            .onSuccess { list ->
+                candidates = list
+                selectedCandidateIdx = 0
                 isLoading = false
-                if (res == null || !res.hasLyrics) {
+                if (list.isEmpty()) {
                     errorMsg = "Chưa tìm thấy lời cho \"$activeQuery\". Hãy thử rút gọn tên bài hát rồi bấm Tìm."
                 }
             }
             .onFailure {
-                lyricsResult = null
+                candidates = emptyList()
+                selectedCandidateIdx = 0
                 isLoading = false
                 errorMsg = "Không thể kết nối máy chủ lời bài hát. Vui lòng thử lại."
             }
@@ -1390,10 +1412,10 @@ private fun LyricsViewerDialog(
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 12.dp, vertical = 20.dp),
+                .padding(horizontal = 12.dp, vertical = 18.dp),
             contentAlignment = Alignment.Center
         ) {
-            val dialogMaxHeight = (maxHeight * 0.86f).coerceIn(340.dp, 720.dp)
+            val dialogMaxHeight = (maxHeight * 0.88f).coerceIn(360.dp, 740.dp)
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1418,7 +1440,7 @@ private fun LyricsViewerDialog(
                         Column(modifier = Modifier.weight(1f)) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
                                     text = "Lời bài hát",
@@ -1426,13 +1448,17 @@ private fun LyricsViewerDialog(
                                     fontWeight = FontWeight.ExtraBold,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
-                                if (lyricsResult?.hasSynced == true) {
+                                if (candidates.size > 1) {
                                     Surface(
-                                        shape = CircleShape,
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .clickable {
+                                                selectedCandidateIdx = (selectedCandidateIdx + 1) % candidates.size
+                                            },
                                         color = syncBadgeColor.copy(alpha = 0.14f)
                                     ) {
                                         Text(
-                                            text = "Đồng bộ • Chạm để tua",
+                                            text = "Đổi bản (${selectedCandidateIdx + 1}/${candidates.size})",
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = syncBadgeColor,
@@ -1444,7 +1470,8 @@ private fun LyricsViewerDialog(
                             Text(
                                 text = lyricsResult?.let {
                                     val artistPart = if (it.artistName.isNotBlank()) " • ${it.artistName}" else ""
-                                    "${it.trackName}$artistPart (${it.source})"
+                                    val durPart = if (it.durationSec > 10.0) " • ${formatSeconds(it.durationSec.toLong())}" else ""
+                                    "${it.trackName}$artistPart$durPart"
                                 } ?: trackTitle,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1465,7 +1492,7 @@ private fun LyricsViewerDialog(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                            .padding(horizontal = 14.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -1522,6 +1549,127 @@ private fun LyricsViewerDialog(
                         }
                     }
 
+                    // Sync Calibration Controls (shown whenever synced lyrics are loaded)
+                    if (lyricsResult?.hasSynced == true && !isLoading) {
+                        val mvDiffMs = if (durationMs > 30_000 && lyricsResult.durationSec > 30.0) {
+                            durationMs - (lyricsResult.durationSec * 1000.0).toInt()
+                        } else 0
+
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                // Fine-tune -0.5s | Offset readout (tap to reset) | +0.5s
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Surface(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .border(0.75.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))
+                                            .clickable { updateOffset(offsetMs - 500) },
+                                        color = MaterialTheme.colorScheme.surfaceContainerLow
+                                    ) {
+                                        Text(
+                                            text = "−0.5s",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                    Surface(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable { updateOffset(0) },
+                                        color = if (offsetMs != 0) syncBadgeColor.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceContainerHigh
+                                    ) {
+                                        val offsetSec = offsetMs / 1000f
+                                        val label = if (offsetMs == 0) "0.0s" else String.format(Locale.US, "%+.1fs", offsetSec)
+                                        Text(
+                                            text = label,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (offsetMs != 0) syncBadgeColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                    Surface(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .border(0.75.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))
+                                            .clickable { updateOffset(offsetMs + 500) },
+                                        color = MaterialTheme.colorScheme.surfaceContainerLow
+                                    ) {
+                                        Text(
+                                            text = "+0.5s",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+
+                                // 1-tap Calibrate Mode: tap the line currently being sung to auto-sync the whole song!
+                                Surface(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .border(
+                                            width = 1.dp,
+                                            color = if (isCalibratingLine) emeraldAccent else MaterialTheme.colorScheme.outlineVariant,
+                                            shape = CircleShape
+                                        )
+                                        .clickable { isCalibratingLine = !isCalibratingLine },
+                                    color = if (isCalibratingLine) emeraldAccent.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceContainerLow
+                                ) {
+                                    Text(
+                                        text = if (isCalibratingLine) "Chạm câu đang hát..." else "Khớp tự động",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isCalibratingLine) emeraldAccent else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    )
+                                }
+                            }
+
+                            if (isCalibratingLine) {
+                                Text(
+                                    text = "Hãy chạm đúng câu ca sĩ đang hát lúc này — app sẽ tự động hiệu chỉnh & lưu chuẩn cho toàn bộ bài!",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = emeraldAccent,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            } else if (offsetMs == 0 && mvDiffMs in 4_000..45_000) {
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable { updateOffset(mvDiffMs) },
+                                    color = syncBadgeColor.copy(alpha = 0.12f)
+                                ) {
+                                    Text(
+                                        text = "Gợi ý: MV dài hơn bản gốc +${mvDiffMs / 1000}s (có thể có intro) • Chạm để tự khớp +${mvDiffMs / 1000}s",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = syncBadgeColor,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     // Lyrics Body
                     Box(
                         modifier = Modifier
@@ -1549,9 +1697,16 @@ private fun LyricsViewerDialog(
 
                             lyricsResult?.hasSynced == true -> {
                                 SyncedLyricsList(
-                                    lines = lyricsResult!!.syncedLines,
+                                    lines = lyricsResult.syncedLines,
+                                    offsetMs = offsetMs,
+                                    isCalibratingLine = isCalibratingLine,
                                     activeAccent = activeAccent,
+                                    emeraldAccent = emeraldAccent,
                                     isDark = isDark,
+                                    onCalibrateLine = { lineTimeMs, livePosMs ->
+                                        updateOffset(livePosMs - lineTimeMs)
+                                        isCalibratingLine = false
+                                    },
                                     onSeekTo = onSeekTo
                                 )
                             }
@@ -1564,7 +1719,7 @@ private fun LyricsViewerDialog(
                                         .padding(horizontal = 18.dp, vertical = 12.dp)
                                 ) {
                                     Text(
-                                        text = lyricsResult!!.plainLyrics,
+                                        text = lyricsResult.plainLyrics,
                                         style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 28.sp),
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
@@ -1598,22 +1753,27 @@ private fun LyricsViewerDialog(
 @Composable
 private fun SyncedLyricsList(
     lines: List<com.congdu.downloadall.data.LyricLine>,
+    offsetMs: Int,
+    isCalibratingLine: Boolean,
     activeAccent: Color,
+    emeraldAccent: Color,
     isDark: Boolean,
+    onCalibrateLine: (lineTimeMs: Int, livePositionMs: Int) -> Unit,
     onSeekTo: (Int) -> Unit
 ) {
     val positionMs by MusicPlayerController.positionMs.collectAsStateWithLifecycle()
-    val activeIdx = remember(positionMs, lines) {
+    val adjustedPosition = positionMs - offsetMs
+    val activeIdx = remember(adjustedPosition, lines) {
         var idx = -1
         for (i in lines.indices) {
-            if (lines[i].timeMs <= positionMs + 250) idx = i else break
+            if (lines[i].timeMs <= adjustedPosition + 250) idx = i else break
         }
         idx
     }
     val listState = rememberLazyListState()
 
-    LaunchedEffect(activeIdx) {
-        if (activeIdx >= 0) {
+    LaunchedEffect(activeIdx, isCalibratingLine) {
+        if (!isCalibratingLine && activeIdx >= 0) {
             val target = (activeIdx - 2).coerceAtLeast(0)
             runCatching { listState.animateScrollToItem(target) }
         }
@@ -1631,7 +1791,18 @@ private fun SyncedLyricsList(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .clickable { onSeekTo(line.timeMs) },
+                    .then(
+                        if (isCalibratingLine) {
+                            Modifier.border(0.75.dp, emeraldAccent.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                        } else Modifier
+                    )
+                    .clickable {
+                        if (isCalibratingLine) {
+                            onCalibrateLine(line.timeMs, positionMs)
+                        } else {
+                            onSeekTo((line.timeMs + offsetMs).coerceAtLeast(0))
+                        }
+                    },
                 color = if (isCurrent) {
                     activeAccent.copy(alpha = if (isDark) 0.18f else 0.11f)
                 } else {
@@ -1649,7 +1820,7 @@ private fun SyncedLyricsList(
                     color = if (isCurrent) {
                         activeAccent
                     } else {
-                        MaterialTheme.colorScheme.onSurface.copy(alpha = if (idx < activeIdx) 0.55f else 0.82f)
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = if (idx < activeIdx) 0.55f else 0.84f)
                     },
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                 )

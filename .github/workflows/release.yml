@@ -76,7 +76,10 @@ jobs:
             - **`DownloadAll-${{ steps.release_tag.outputs.tag }}-arm64-v8a.apk`** *(Khuyên dùng)*: Nhẹ, tối ưu cho hầu hết điện thoại Android hiện đại (64-bit).
             - **`DownloadAll-${{ steps.release_tag.outputs.tag }}-armeabi-v7a.apk`**: Dành cho điện thoại Android đời cũ (32-bit).
 
-            ### Cải tiến tìm kiếm & trải nghiệm ở ${{ steps.release_tag.outputs.tag }}
-            - **Gợi ý tìm kiếm theo thời gian thực (Autocomplete):** Khi gõ tên bài hát, ca sĩ hoặc từ khóa ở cả tab **Nghe nhạc** lẫn tab **Tải về**, app tự động hiện danh sách đề xuất liên quan từ YouTube (có bộ nhớ đệm RAM siêu mượt, chạm là tìm ngay).
-            - **Sửa lỗi tự bật lại bàn phím sau khi thoát trình phát nhạc:** Tự động bỏ focus ô tìm kiếm (`clearFocus`) và ẩn bàn phím khi tìm kiếm, chọn bài hát, chuyển tab hoặc đóng trình phát nhạc toàn màn hình.
+            ### Nâng cấp chất lượng nghe nhạc & hiệu chỉnh lời bài hát ở ${{ steps.release_tag.outputs.tag }}
+            - **Nâng cấp chất lượng nghe trực tuyến lên mức cao nhất (Opus ~160k / 256k):** Ưu tiên luồng `bestaudio` Opus chất lượng cao ngang bằng bản tải về (thay vì M4A 128k như trước) và hiển thị trực tiếp codec + bitrate thực tế ngay trên trình phát (vd: `YouTube • Opus 160k`).
+            - **Hiệu chỉnh lời bài hát đồng bộ thông minh:**
+              - Hỗ trợ **đổi giữa nhiều bản lời** (`Đổi bản 1/5`) khớp sát thời lượng bài hát.
+              - **Khớp tự động 1 chạm:** Bấm **"Khớp tự động"** rồi chạm đúng câu ca sĩ đang hát — app tự tính độ lệch chính xác và lưu vĩnh viễn cho bài hát đó.
+              - Tinh chỉnh thủ công **`−0.5s` / `+0.5s`** + gợi ý tự động bù intro khi MV YouTube dài hơn bản phòng thu.
           files: release-apks/*.apk

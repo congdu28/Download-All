@@ -14,7 +14,8 @@ data class ResolvedPreviewStream(
     val streamUrl: String,
     val headers: Map<String, String> = emptyMap(),
     val isAudioOnly: Boolean = false,
-    val title: String? = null
+    val title: String? = null,
+    val qualityLabel: String? = null
 )
 
 /**
@@ -81,7 +82,8 @@ object StreamPreviewResolver {
 
         val isYouTube = lower.contains("youtube.com") || lower.contains("youtu.be")
         val formatSelector = if (preferAudio) {
-            "bestaudio[ext=m4a]/bestaudio[ext=mp3]/bestaudio[acodec!=none]/best[ext=mp4]/best"
+            // Prioritize highest-bitrate Opus (~160k/256k, natively supported on Android 8+) matching downloaded audio quality!
+            "bestaudio[abr>=140][vcodec=none]/bestaudio[ext=webm][vcodec=none]/bestaudio[ext=m4a][vcodec=none]/bestaudio[vcodec=none]/bestaudio/best"
         } else {
             // Single progressive stream (video+audio muxed) so Android MediaPlayer plays picture + sound seamlessly
             "best[ext=mp4][vcodec!=none][acodec!=none][height<=720]/best[vcodec!=none][acodec!=none][height<=720]/best[ext=mp4][vcodec!=none][acodec!=none]/best[vcodec!=none][acodec!=none]/best"
@@ -120,6 +122,7 @@ object StreamPreviewResolver {
                 val root = JSONObject(outText.substring(jsonStart))
                 var directUrl = root.optString("url").takeIf { it.startsWith("http") }
                 var headersObj = root.optJSONObject("http_headers")
+                var chosenObj: JSONObject = root
 
                 if (directUrl == null) {
                     val reqFormats = root.optJSONArray("requested_formats")
@@ -127,11 +130,34 @@ object StreamPreviewResolver {
                         val picked = reqFormats.getJSONObject(0)
                         directUrl = picked.optString("url").takeIf { it.startsWith("http") }
                         headersObj = picked.optJSONObject("http_headers") ?: headersObj
+                        chosenObj = picked
                     }
                 }
 
                 val finalUrl = directUrl
                     ?: throw IllegalStateException("Không lấy được luồng phát trực tiếp từ liên kết này")
+
+                val abr = chosenObj.optDouble("abr", 0.0).takeIf { !it.isNaN() && it > 0.0 }
+                    ?: chosenObj.optDouble("tbr", 0.0).takeIf { !it.isNaN() && it > 0.0 }
+                    ?: 0.0
+                val rawCodec = chosenObj.optString("acodec").lowercase()
+                val codecLabel = when {
+                    rawCodec.contains("opus") -> "Opus"
+                    rawCodec.contains("mp4a") || rawCodec.contains("aac") -> "AAC"
+                    rawCodec.contains("mp3") -> "MP3"
+                    rawCodec.contains("flac") -> "FLAC"
+                    rawCodec.contains("vorbis") -> "OGG"
+                    else -> ""
+                }
+                val qualityLabel = if (preferAudio) {
+                    val kbps = abr.toInt()
+                    when {
+                        codecLabel.isNotEmpty() && kbps > 0 -> "$codecLabel ${kbps}k"
+                        kbps > 0 -> "${kbps}k"
+                        codecLabel.isNotEmpty() -> codecLabel
+                        else -> null
+                    }
+                } else null
 
                 val headers = mutableMapOf<String, String>()
                 if (headersObj != null) {
@@ -147,7 +173,8 @@ object StreamPreviewResolver {
                     streamUrl = finalUrl,
                     headers = headers,
                     isAudioOnly = preferAudio,
-                    title = root.optString("title").takeIf { it.isNotBlank() }
+                    title = root.optString("title").takeIf { it.isNotBlank() },
+                    qualityLabel = qualityLabel
                 )
             }
             if (result.isSuccess) return@withContext result

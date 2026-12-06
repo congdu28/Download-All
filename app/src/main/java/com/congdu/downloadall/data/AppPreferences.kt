@@ -45,6 +45,7 @@ object AppPreferences {
     private const val KEY_LIBRARY_SORT_MODE = "library_sort_mode"
     private const val KEY_LAST_CORE_AUTO_UPDATE_MS = "last_core_auto_update_ms"
     private const val KEY_RECENT_ONLINE_TRACKS = "recent_online_tracks_json"
+    private const val KEY_LYRICS_OFFSETS = "lyrics_offsets_json"
 
     private val _themeMode = MutableStateFlow(AppThemeMode.SYSTEM)
     val themeMode: StateFlow<AppThemeMode> = _themeMode.asStateFlow()
@@ -199,6 +200,31 @@ object AppPreferences {
             .edit()
             .remove(KEY_RECENT_ONLINE_TRACKS)
             .apply()
+    }
+
+    fun getLyricsOffsetMs(context: Context, trackKey: String): Int = runCatching {
+        val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_LYRICS_OFFSETS, null) ?: return 0
+        JSONObject(raw).optInt(trackKey, 0)
+    }.getOrDefault(0)
+
+    fun setLyricsOffsetMs(context: Context, trackKey: String, offsetMs: Int) {
+        runCatching {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val obj = prefs.getString(KEY_LYRICS_OFFSETS, null)
+                ?.let { runCatching { JSONObject(it) }.getOrNull() }
+                ?: JSONObject()
+            if (offsetMs == 0) {
+                obj.remove(trackKey)
+            } else {
+                // Keep map compact (max 100 entries)
+                if (obj.length() >= 100 && !obj.has(trackKey)) {
+                    obj.keys().takeIf { it.hasNext() }?.next()?.let { obj.remove(it) }
+                }
+                obj.put(trackKey, offsetMs)
+            }
+            prefs.edit().putString(KEY_LYRICS_OFFSETS, obj.toString()).apply()
+        }
     }
 
     private fun formatTreeUriPath(treeUri: Uri): String = runCatching {
