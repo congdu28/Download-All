@@ -102,5 +102,12 @@ data class DownloadedMediaItem(
     val kind: SavedMediaKind,
     val mimeType: String,
     val durationMs: Long = 0L,
-    val isFromDevice: Boolean = false
-)
+    val isFromDevice: Boolean = false,
+    val onlineSourceUrl: String? = null,
+    val onlineAuthor: String? = null,
+    val onlineThumbnailUrl: String? = null,
+    val onlineDurationText: String? = null
+) {
+    val isOnlineStream: Boolean
+        get() = !onlineSourceUrl.isNullOrBlank()
+}

@@ -28,6 +28,11 @@ import com.congdu.downloadall.DownloadAllApp
 import com.congdu.downloadall.MainActivity
 import com.congdu.downloadall.data.DownloadedMediaItem
 import com.congdu.downloadall.data.LibraryThumbnailCache
+import com.congdu.downloadall.data.LinkPreviewFetcher
+import com.congdu.downloadall.data.ResolvedPreviewStream
+import com.congdu.downloadall.data.StreamPreviewResolver
+import android.net.Uri
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -206,10 +211,20 @@ class MusicPlaybackService : Service() {
     private var progressJob: Job? = null
     private var sleepTimerJob: Job? = null
     private var metadataJob: Job? = null
+    private var resolveJob: Job? = null
+    private var prefetchJob: Job? = null
     private var resumeOnFocusGain = false
     private var hasAudioFocus = false
     private var isNoisyReceiverRegistered = false
     private var hasModifiedPlaybackSpeed = false
+    private var retriedExpiredUrl: String? = null
+
+    private data class CachedStreamEntry(
+        val stream: ResolvedPreviewStream,
+        val cachedAtMs: Long
+    )
+
+    private val streamCache = ConcurrentHashMap<String, CachedStreamEntry>()
 
     private val noisyReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -378,14 +393,27 @@ class MusicPlaybackService : Service() {
         val state = MusicPlayerController.state.value
         val item = state.playlist.getOrNull(index) ?: return
 
+        resolveJob?.cancel()
+        prefetchJob?.cancel()
+        retriedExpiredUrl = null
         releaseMediaPlayer()
-        val fallbackTitle = LibraryThumbnailCache.cleanTrackTitle(item.displayName)
+
+        val fallbackTitle = if (item.isOnlineStream) {
+            item.displayName.ifBlank { "Đang tải bài hát..." }
+        } else {
+            LibraryThumbnailCache.cleanTrackTitle(item.displayName)
+        }
+        val initialArtist = if (item.isOnlineStream) {
+            item.onlineAuthor?.takeIf { it.isNotBlank() } ?: "YouTube Music"
+        } else {
+            "Download All"
+        }
 
         MusicPlayerController.updateState {
             it.copy(
                 currentIndex = index,
                 title = fallbackTitle,
-                artist = "Download All",
+                artist = initialArtist,
                 albumArt = null,
                 isPlaying = false,
                 isPreparing = true,
@@ -398,20 +426,32 @@ class MusicPlaybackService : Service() {
         updateMediaSessionState()
         updateNotification()
 
-        // Extract real embedded title, artist, and album artwork in background
+        // Extract artwork / metadata in background
         metadataJob?.cancel()
         metadataJob = serviceScope.launch {
-            val extracted = withContext(Dispatchers.IO) { extractAudioMetadata(item) }
-            if (MusicPlayerController.state.value.currentItem?.uri == item.uri) {
-                MusicPlayerController.updateState {
-                    it.copy(
-                        title = extracted.title ?: fallbackTitle,
-                        artist = extracted.artist ?: "Download All",
-                        albumArt = extracted.albumArt
-                    )
+            if (item.isOnlineStream) {
+                val thumbUrl = item.onlineThumbnailUrl
+                val artBmp = if (!thumbUrl.isNullOrBlank()) {
+                    LinkPreviewFetcher.loadThumbnail(applicationContext, thumbUrl, maxWidth = 640)
+                } else null
+                if (MusicPlayerController.state.value.currentItem?.uri == item.uri && artBmp != null) {
+                    MusicPlayerController.updateState { it.copy(albumArt = artBmp) }
+                    updateMediaSessionMetadata()
+                    updateNotification()
                 }
-                updateMediaSessionMetadata()
-                updateNotification()
+            } else {
+                val extracted = withContext(Dispatchers.IO) { extractAudioMetadata(item) }
+                if (MusicPlayerController.state.value.currentItem?.uri == item.uri) {
+                    MusicPlayerController.updateState {
+                        it.copy(
+                            title = extracted.title ?: fallbackTitle,
+                            artist = extracted.artist ?: "Download All",
+                            albumArt = extracted.albumArt
+                        )
+                    }
+                    updateMediaSessionMetadata()
+                    updateNotification()
+                }
             }
         }
 
@@ -422,6 +462,78 @@ class MusicPlaybackService : Service() {
             return
         }
 
+        val sourceUrl = item.onlineSourceUrl
+        if (!sourceUrl.isNullOrBlank()) {
+            resolveJob = serviceScope.launch {
+                val result = getOrResolveOnlineStream(sourceUrl, forceRefresh = false)
+                if (!isActive || MusicPlayerController.state.value.currentItem?.uri != item.uri) return@launch
+                result.onSuccess { resolved ->
+                    startMediaPlayer(item = item, onlineStream = resolved, seekAfterPrepareMs = 0)
+                }.onFailure { err ->
+                    MusicPlayerController.updateState {
+                        it.copy(
+                            isPreparing = false,
+                            isPlaying = false,
+                            errorMessage = err.message ?: "Không thể phát bài hát trực tuyến này"
+                        )
+                    }
+                    updateMediaSessionState()
+                    updateNotification()
+                }
+            }
+        } else {
+            startMediaPlayer(item = item, onlineStream = null, seekAfterPrepareMs = 0)
+        }
+    }
+
+    private suspend fun getOrResolveOnlineStream(
+        sourceUrl: String,
+        forceRefresh: Boolean
+    ): Result<ResolvedPreviewStream> {
+        val now = System.currentTimeMillis()
+        if (!forceRefresh) {
+            val cached = streamCache[sourceUrl]
+            if (cached != null && now - cached.cachedAtMs < STREAM_CACHE_TTL_MS) {
+                return Result.success(cached.stream)
+            }
+        } else {
+            streamCache.remove(sourceUrl)
+        }
+        val res = StreamPreviewResolver.resolve(applicationContext, sourceUrl, preferAudio = true)
+        res.onSuccess { stream ->
+            if (streamCache.size >= 24) {
+                val oldestKey = streamCache.entries.minByOrNull { it.value.cachedAtMs }?.key
+                if (oldestKey != null) streamCache.remove(oldestKey)
+            }
+            streamCache[sourceUrl] = CachedStreamEntry(stream, System.currentTimeMillis())
+        }
+        return res
+    }
+
+    private fun prefetchNextOnlineTrack() {
+        val st = MusicPlayerController.state.value
+        if (st.playlist.size <= 1) return
+        val nextIdx = if (st.currentIndex < st.playlist.lastIndex) st.currentIndex + 1 else 0
+        val nextItem = st.playlist.getOrNull(nextIdx) ?: return
+        val nextUrl = nextItem.onlineSourceUrl ?: return
+        val cached = streamCache[nextUrl]
+        if (cached != null && System.currentTimeMillis() - cached.cachedAtMs < STREAM_CACHE_TTL_MS) return
+
+        prefetchJob?.cancel()
+        prefetchJob = serviceScope.launch(Dispatchers.IO) {
+            // Delay slightly so current track buffers smoothly first
+            delay(4_000L)
+            if (!isActive) return@launch
+            getOrResolveOnlineStream(nextUrl, forceRefresh = false)
+        }
+    }
+
+    private fun startMediaPlayer(
+        item: DownloadedMediaItem,
+        onlineStream: ResolvedPreviewStream?,
+        seekAfterPrepareMs: Int
+    ) {
+        releaseMediaPlayer()
         val mp = MediaPlayer()
         mediaPlayer = mp
         hasModifiedPlaybackSpeed = false
@@ -432,15 +544,26 @@ class MusicPlaybackService : Service() {
                     .setUsage(AudioAttributes.USAGE_MEDIA)
                     .build()
             )
-            mp.setDataSource(applicationContext, item.uri)
+            if (onlineStream != null) {
+                mp.setDataSource(applicationContext, Uri.parse(onlineStream.streamUrl), onlineStream.headers)
+            } else {
+                mp.setDataSource(applicationContext, item.uri)
+            }
             mp.setOnPreparedListener { player ->
                 val dur = player.duration.coerceAtLeast(0)
-                MusicPlayerController.updatePositionMs(0)
+                val startPos = if (seekAfterPrepareMs > 0 && dur > 0) {
+                    seekAfterPrepareMs.coerceIn(0, dur)
+                } else 0
+                if (startPos > 0) {
+                    runCatching { player.seekTo(startPos) }
+                }
+                MusicPlayerController.updatePositionMs(startPos)
                 MusicPlayerController.updateState {
                     it.copy(
                         isPreparing = false,
                         durationMs = dur,
-                        isPlaying = true
+                        isPlaying = true,
+                        errorMessage = null
                     )
                 }
                 val speed = MusicPlayerController.state.value.playbackSpeed
@@ -453,16 +576,47 @@ class MusicPlaybackService : Service() {
                 updateMediaSessionMetadata()
                 updateMediaSessionState()
                 updateNotification()
+                if (onlineStream != null) {
+                    prefetchNextOnlineTrack()
+                }
             }
             mp.setOnCompletionListener {
                 handleTrackCompleted()
             }
             mp.setOnErrorListener { _, _, _ ->
+                // Auto-recover once if an online YouTube CDN URL expired during a long pause
+                val srcUrl = item.onlineSourceUrl
+                if (!srcUrl.isNullOrBlank() && retriedExpiredUrl != srcUrl) {
+                    retriedExpiredUrl = srcUrl
+                    val resumePos = MusicPlayerController.positionMs.value
+                    MusicPlayerController.updateState {
+                        it.copy(isPreparing = true, isPlaying = false, errorMessage = null)
+                    }
+                    resolveJob?.cancel()
+                    resolveJob = serviceScope.launch {
+                        val refreshed = getOrResolveOnlineStream(srcUrl, forceRefresh = true)
+                        if (!isActive || MusicPlayerController.state.value.currentItem?.uri != item.uri) return@launch
+                        refreshed.onSuccess { freshStream ->
+                            startMediaPlayer(item = item, onlineStream = freshStream, seekAfterPrepareMs = resumePos)
+                        }.onFailure { err ->
+                            MusicPlayerController.updateState {
+                                it.copy(
+                                    isPreparing = false,
+                                    isPlaying = false,
+                                    errorMessage = err.message ?: "Luồng nhạc bị gián đoạn, hãy thử lại"
+                                )
+                            }
+                            updateMediaSessionState()
+                            updateNotification()
+                        }
+                    }
+                    return@setOnErrorListener true
+                }
                 MusicPlayerController.updateState {
                     it.copy(
                         isPreparing = false,
                         isPlaying = false,
-                        errorMessage = "Không thể phát tệp âm thanh này"
+                        errorMessage = if (item.isOnlineStream) "Không thể phát luồng nhạc trực tuyến này" else "Không thể phát tệp âm thanh này"
                     )
                 }
                 updateMediaSessionState()
@@ -921,6 +1075,8 @@ class MusicPlaybackService : Service() {
     private fun stopAndCleanup() {
         sleepTimerJob?.cancel()
         metadataJob?.cancel()
+        resolveJob?.cancel()
+        prefetchJob?.cancel()
         releaseMediaPlayer()
         abandonAudioFocus()
         MusicPlayerController.reset()
@@ -945,6 +1101,7 @@ class MusicPlaybackService : Service() {
 
     companion object {
         private const val NOTIF_MUSIC_ID = 2001
+        private const val STREAM_CACHE_TTL_MS = 90L * 60L * 1000L
 
         const val ACTION_PLAY_QUEUE = "com.congdu.downloadall.music.PLAY_QUEUE"
         const val ACTION_TOGGLE_PLAY_PAUSE = "com.congdu.downloadall.music.TOGGLE"

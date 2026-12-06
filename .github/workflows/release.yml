@@ -76,8 +76,10 @@ jobs:
             - **`DownloadAll-${{ steps.release_tag.outputs.tag }}-arm64-v8a.apk`** *(Khuyên dùng)*: Nhẹ, tối ưu cho hầu hết điện thoại Android hiện đại (64-bit).
             - **`DownloadAll-${{ steps.release_tag.outputs.tag }}-armeabi-v7a.apk`**: Dành cho điện thoại Android đời cũ (32-bit).
 
-            ### Cải tiến trình phát nhạc & giao diện ở ${{ steps.release_tag.outputs.tag }}
-            - **Sửa lỗi nút lùi bài & thêm nút tua nhanh −10s / +10s:** Bấm nút Bài trước luôn chuyển thẳng về bài trước (không còn bị quay về 0 giây); bổ sung nút tua **−10s / +10s** chính xác theo vị trí phát thực tế.
-            - **Mở rộng bảng Danh sách phát & chạm ảnh bìa mở nhanh:** Chạm chính giữa ảnh bìa bài hát đang phát để mở ngay Danh sách phát rộng rãi, hiển thị rõ tên bài 2 dòng, định dạng, thời lượng, dung lượng và trạng thái đang phát.
-            - **Tối ưu Responsive & Chế độ Sáng/Tối:** Trình phát nhạc tự thích ứng điện thoại màn nhỏ, màn ngang (bố cục 2 cột) và máy tính bảng; tối ưu độ tương phản chữ/nhãn, thanh tiêu đề và thanh điều hướng trên cả 2 giao diện Sáng & Tối.
+            ### Tính năng mới ở ${{ steps.release_tag.outputs.tag }}
+            - **Tab riêng "Nghe nhạc" (tương tự YouTube Music, không quảng cáo):**
+              - Tìm kiếm bài hát, ca sĩ, bản remix trực tiếp từ YouTube, kèm gợi ý thể loại nhanh và mục **Nghe gần đây** lưu cục bộ.
+              - Phát nhạc nền khi tắt màn hình với đầy đủ điều khiển màn hình khóa, Bluetooth, tua **−10s / +10s**, tốc độ `0.25x–3x`, Hi-Fi Boost, hẹn giờ tắt tùy chỉnh và danh sách phát tự động chuyển bài.
+              - **Chuyển bài mượt & ổn định:** Tự động giải mã trước (prefetch) bài kế tiếp, bộ nhớ đệm luồng 90 phút và tự động khôi phục luồng nếu tạm dừng lâu.
+              - **Tải nhạc offline 1 chạm:** Bấm tải trực tiếp trên từng bài trong kết quả tìm kiếm hoặc ngay trên thanh trên cùng của trình phát toàn màn hình.
           files: release-apks/*.apk

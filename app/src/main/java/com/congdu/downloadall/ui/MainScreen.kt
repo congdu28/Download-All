@@ -300,7 +300,7 @@ fun MainScreen(
     }
 
     LaunchedEffect(selectedTab, libraryRefreshSignal, includeDeviceAudio) {
-        if (selectedTab == 1 || libraryRefreshSignal > 0L) {
+        if (selectedTab == 2 || libraryRefreshSignal > 0L) {
             libraryItems = withContext(Dispatchers.IO) {
                 MediaExporter.loadDownloadedItems(context, includeDeviceAudio = includeDeviceAudio)
             }
@@ -357,9 +357,13 @@ fun MainScreen(
     }
 
     val openExternalApp: (DownloadedMediaItem) -> Unit = { item ->
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(item.uri, item.mimeType)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val intent = if (item.isOnlineStream) {
+            Intent(Intent.ACTION_VIEW, item.uri)
+        } else {
+            Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(item.uri, item.mimeType)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
         }
         runCatching { context.startActivity(Intent.createChooser(intent, "Mở bằng")) }
             .onFailure {
@@ -368,12 +372,37 @@ fun MainScreen(
     }
 
     val shareMediaItem: (DownloadedMediaItem) -> Unit = { item ->
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = item.mimeType
-            putExtra(Intent.EXTRA_STREAM, item.uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val intent = if (item.isOnlineStream) {
+            Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, item.displayName)
+                putExtra(Intent.EXTRA_TEXT, "${item.displayName}\n${item.onlineSourceUrl}")
+            }
+        } else {
+            Intent(Intent.ACTION_SEND).apply {
+                type = item.mimeType
+                putExtra(Intent.EXTRA_STREAM, item.uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
         }
-        context.startActivity(Intent.createChooser(intent, "Chia sẻ tệp"))
+        context.startActivity(Intent.createChooser(intent, if (item.isOnlineStream) "Chia sẻ bài hát" else "Chia sẻ tệp"))
+    }
+
+    val downloadOnlineAudio: (String, String?) -> Unit = { sourceUrl, title ->
+        DownloadService.start(
+            context,
+            DownloadRequestConfig(
+                url = sourceUrl,
+                mediaType = MediaType.AUDIO,
+                videoQuality = videoQuality,
+                audioFormat = audioFormat,
+                downloadPlaylist = false,
+                useAria2c = fastMode,
+                useCookies = useCookies
+            )
+        )
+        val label = title?.take(36)?.let { " \"$it\"" } ?: ""
+        Toast.makeText(context, "Đang tải nhạc$label về máy...", Toast.LENGTH_SHORT).show()
     }
 
     val openInAppPlayer: (DownloadedMediaItem, List<DownloadedMediaItem>) -> Unit = { clicked, sourceList ->
@@ -574,12 +603,21 @@ fun MainScreen(
                         NavigationBarItem(
                             selected = selectedTab == 1,
                             onClick = { selectedTab = 1 },
-                            icon = { Icon(AppVectorIcons.Folder, contentDescription = null) },
-                            label = { Text("Đã tải (${libraryItems.size})", maxLines = 1, softWrap = false) }
+                            icon = { Icon(AppVectorIcons.Music, contentDescription = null) },
+                            label = { Text("Nghe nhạc", maxLines = 1, softWrap = false) }
                         )
                         NavigationBarItem(
                             selected = selectedTab == 2,
                             onClick = { selectedTab = 2 },
+                            icon = { Icon(AppVectorIcons.Folder, contentDescription = null) },
+                            label = {
+                                val countSuffix = if (libraryItems.isNotEmpty()) " (${libraryItems.size})" else ""
+                                Text("Đã tải$countSuffix", maxLines = 1, softWrap = false)
+                            }
+                        )
+                        NavigationBarItem(
+                            selected = selectedTab == 3,
+                            onClick = { selectedTab = 3 },
                             icon = { Icon(Icons.Default.Settings, contentDescription = null) },
                             label = { Text(if (availableRelease != null) "Cài đặt •" else "Cài đặt", maxLines = 1, softWrap = false) }
                         )
@@ -593,7 +631,7 @@ fun MainScreen(
                     .padding(padding)
             ) {
                 AnimatedVisibility(
-                    visible = availableRelease != null && selectedTab != 2,
+                    visible = availableRelease != null && selectedTab != 3,
                     enter = fadeIn() + expandVertically(),
                     exit = fadeOut() + shrinkVertically()
                 ) {
@@ -691,7 +729,7 @@ fun MainScreen(
                                 }
                             },
                             onCancelDownload = { DownloadService.cancel(context) },
-                            onOpenLibrary = { selectedTab = 1 },
+                            onOpenLibrary = { selectedTab = 2 },
                             onPlayLatestDownloaded = {
                                 scope.launch {
                                     val fresh = withContext(Dispatchers.IO) {
@@ -702,17 +740,31 @@ fun MainScreen(
                                     if (newest != null) {
                                         openInAppPlayer(newest, fresh)
                                     } else {
-                                        selectedTab = 1
+                                        selectedTab = 2
                                     }
                                 }
                             },
-                            onOpenSettings = { selectedTab = 2 },
+                            onOpenSettings = { selectedTab = 3 },
                             onRetryEngineInit = {
                                 (context.applicationContext as? DownloadAllApp)?.initEngineAsync(context.applicationContext)
                             }
                         )
 
-                        1 -> RedesignedLibraryTab(
+                        1 -> YouTubeMusicTab(
+                            engineState = engineState,
+                            onPlayOnlineQueue = { tracks, startIdx ->
+                                val queue = tracks.map { it.toOnlineMusicTrack() }
+                                if (queue.isNotEmpty()) {
+                                    MusicPlayerController.playPlaylist(context, queue, startIdx.coerceIn(0, queue.lastIndex))
+                                    showFullMusicPlayer = true
+                                }
+                            },
+                            onDownloadTrackAudio = { track ->
+                                downloadOnlineAudio(track.videoUrl, track.title)
+                            }
+                        )
+
+                        2 -> RedesignedLibraryTab(
                             items = libraryItems,
                             storageSettings = storageSettings,
                             includeDeviceAudio = includeDeviceAudio,
@@ -763,7 +815,7 @@ fun MainScreen(
                             onRequestDeleteItem = { item -> itemPendingDelete = item }
                         )
 
-                        2 -> RedesignedSettingsTab(
+                        3 -> RedesignedSettingsTab(
                             engineState = engineState,
                             storageSettings = storageSettings,
                             onSelectAutoStorage = {
@@ -825,7 +877,12 @@ fun MainScreen(
             FullMusicPlayerHost(
                 onMinimize = { showFullMusicPlayer = false },
                 onShare = shareMediaItem,
-                onOpenExternal = openExternalApp
+                onOpenExternal = openExternalApp,
+                onDownloadOnlineTrack = { track ->
+                    track.onlineSourceUrl?.let { url ->
+                        downloadOnlineAudio(url, track.displayName)
+                    }
+                }
             )
         }
 
@@ -2423,7 +2480,8 @@ private fun MusicMiniPlayerHost(
 private fun FullMusicPlayerHost(
     onMinimize: () -> Unit,
     onShare: (DownloadedMediaItem) -> Unit,
-    onOpenExternal: (DownloadedMediaItem) -> Unit
+    onOpenExternal: (DownloadedMediaItem) -> Unit,
+    onDownloadOnlineTrack: (DownloadedMediaItem) -> Unit
 ) {
     val musicState by MusicPlayerController.state.collectAsStateWithLifecycle()
     if (musicState.hasActiveTrack) {
@@ -2431,7 +2489,8 @@ private fun FullMusicPlayerHost(
             state = musicState,
             onMinimize = onMinimize,
             onShare = onShare,
-            onOpenExternal = onOpenExternal
+            onOpenExternal = onOpenExternal,
+            onDownloadOnlineTrack = onDownloadOnlineTrack
         )
     }
 }

@@ -455,7 +455,8 @@ fun FullMusicPlayerOverlay(
     state: MusicPlayerState,
     onMinimize: () -> Unit,
     onShare: (DownloadedMediaItem) -> Unit,
-    onOpenExternal: (DownloadedMediaItem) -> Unit
+    onOpenExternal: (DownloadedMediaItem) -> Unit,
+    onDownloadOnlineTrack: ((DownloadedMediaItem) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val currentItem = state.currentItem
@@ -677,9 +678,14 @@ fun FullMusicPlayerOverlay(
                         color = glassSurface,
                         modifier = Modifier.border(0.75.dp, glassBorder, RoundedCornerShape(8.dp))
                     ) {
-                        val extLabel = currentItem.displayName.substringAfterLast('.', "M4A").uppercase()
+                        val badgeLabel = if (currentItem.isOnlineStream) {
+                            "YouTube • Trực tuyến"
+                        } else {
+                            val extLabel = currentItem.displayName.substringAfterLast('.', "M4A").uppercase()
+                            "$extLabel • ${Formatter.formatShortFileSize(context, currentItem.sizeBytes)}"
+                        }
                         Text(
-                            text = "$extLabel • ${Formatter.formatShortFileSize(context, currentItem.sizeBytes)}",
+                            text = badgeLabel,
                             color = primaryText,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -905,8 +911,14 @@ fun FullMusicPlayerOverlay(
                 IconButton(onClick = { onShare(currentItem) }) {
                     Icon(Icons.Default.Share, contentDescription = "Chia sẻ", tint = primaryText)
                 }
-                IconButton(onClick = { onOpenExternal(currentItem) }) {
-                    Icon(AppVectorIcons.OpenExternal, contentDescription = "Mở app ngoài", tint = primaryText)
+                if (currentItem.isOnlineStream && onDownloadOnlineTrack != null) {
+                    IconButton(onClick = { onDownloadOnlineTrack(currentItem) }) {
+                        Icon(AppVectorIcons.Download, contentDescription = "Tải bài này", tint = activePink)
+                    }
+                } else {
+                    IconButton(onClick = { onOpenExternal(currentItem) }) {
+                        Icon(AppVectorIcons.OpenExternal, contentDescription = "Mở app ngoài", tint = primaryText)
+                    }
                 }
             }
 
@@ -1396,17 +1408,24 @@ private fun MusicQueueDialog(
                     ) {
                         itemsIndexed(playlist, key = { idx, it -> "${idx}_${it.uri}" }) { idx, track ->
                             val isCurrent = idx == currentIndex
-                            val cleanTitle = remember(track.displayName) {
-                                LibraryThumbnailCache.cleanTrackTitle(track.displayName)
+                            val cleanTitle = remember(track.displayName, track.isOnlineStream) {
+                                if (track.isOnlineStream) track.displayName
+                                else LibraryThumbnailCache.cleanTrackTitle(track.displayName)
                             }
-                            val extLabel = remember(track.displayName) {
-                                track.displayName.substringAfterLast('.', "AUDIO").uppercase().take(5)
+                            val extLabel = remember(track.displayName, track.isOnlineStream) {
+                                if (track.isOnlineStream) "ONLINE"
+                                else track.displayName.substringAfterLast('.', "AUDIO").uppercase().take(5)
                             }
-                            val durLabel = remember(track.durationMs) {
-                                LibraryThumbnailCache.formatDuration(track.durationMs)
+                            val durLabel = remember(track.durationMs, track.onlineDurationText) {
+                                track.onlineDurationText?.takeIf { it.isNotBlank() }
+                                    ?: LibraryThumbnailCache.formatDuration(track.durationMs)
                             }
-                            val sizeLabel = remember(track.sizeBytes) {
-                                Formatter.formatShortFileSize(context, track.sizeBytes)
+                            val sizeLabel = remember(track.sizeBytes, track.isOnlineStream, track.onlineAuthor) {
+                                if (track.isOnlineStream) {
+                                    track.onlineAuthor?.takeIf { it.isNotBlank() } ?: "YouTube Music"
+                                } else {
+                                    Formatter.formatShortFileSize(context, track.sizeBytes)
+                                }
                             }
 
                             Surface(

@@ -6,6 +6,8 @@ import android.provider.DocumentsContract
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
 
 enum class StorageMode {
     AUTO,
@@ -32,6 +34,7 @@ object AppPreferences {
     private const val KEY_THEME_MODE = "theme_mode"
     private const val KEY_INCLUDE_DEVICE_AUDIO = "include_device_audio"
     private const val KEY_LAST_CORE_AUTO_UPDATE_MS = "last_core_auto_update_ms"
+    private const val KEY_RECENT_ONLINE_TRACKS = "recent_online_tracks_json"
 
     private val _themeMode = MutableStateFlow(AppThemeMode.SYSTEM)
     val themeMode: StateFlow<AppThemeMode> = _themeMode.asStateFlow()
@@ -113,6 +116,64 @@ object AppPreferences {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putLong(KEY_LAST_CORE_AUTO_UPDATE_MS, timestampMs)
+            .apply()
+    }
+
+    fun loadRecentOnlineTracks(context: Context): List<MediaSearchResult> = runCatching {
+        val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_RECENT_ONLINE_TRACKS, null)
+            ?: return emptyList()
+        val arr = JSONArray(raw)
+        val out = mutableListOf<MediaSearchResult>()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val videoUrl = obj.optString("videoUrl")
+            val title = obj.optString("title")
+            if (videoUrl.isBlank() || title.isBlank()) continue
+            out.add(
+                MediaSearchResult(
+                    id = obj.optString("id", videoUrl),
+                    title = title,
+                    author = obj.optString("author", "YouTube"),
+                    durationText = obj.optString("durationText", ""),
+                    thumbnailUrl = obj.optString("thumbnailUrl").takeIf { it.isNotBlank() },
+                    videoUrl = videoUrl,
+                    source = SearchSource.YOUTUBE,
+                    isPhotoPost = false
+                )
+            )
+        }
+        out
+    }.getOrDefault(emptyList())
+
+    fun addRecentOnlineTrack(context: Context, item: MediaSearchResult): List<MediaSearchResult> {
+        val current = loadRecentOnlineTracks(context)
+            .filterNot { it.videoUrl == item.videoUrl || it.id == item.id }
+        val updated = (listOf(item) + current).take(20)
+        val arr = JSONArray()
+        updated.forEach { t ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", t.id)
+                    put("title", t.title)
+                    put("author", t.author)
+                    put("durationText", t.durationText)
+                    put("thumbnailUrl", t.thumbnailUrl.orEmpty())
+                    put("videoUrl", t.videoUrl)
+                }
+            )
+        }
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_RECENT_ONLINE_TRACKS, arr.toString())
+            .apply()
+        return updated
+    }
+
+    fun clearRecentOnlineTracks(context: Context) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .remove(KEY_RECENT_ONLINE_TRACKS)
             .apply()
     }
 
