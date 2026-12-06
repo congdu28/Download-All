@@ -43,7 +43,7 @@ jobs:
           fi
 
       - name: Build Release APKs
-        run: gradle assembleRelease --no-daemon
+        run: gradle assembleRelease --no-daemon --stacktrace
 
       - name: Prepare Release APKs
         run: |
