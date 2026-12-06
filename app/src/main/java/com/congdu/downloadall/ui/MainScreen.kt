@@ -201,6 +201,8 @@ fun MainScreen(
     var storageSettings by remember { mutableStateOf(AppPreferences.getStorageSettings(context)) }
     var savedCookieDomains by remember { mutableStateOf(CookieStorage.getSavedDomains(context)) }
     var activeCookiePlatform by remember { mutableStateOf<CookiePlatform?>(null) }
+    var pendingOnlineDownload by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var selectedOnlineQualityIdx by remember { mutableIntStateOf(0) }
 
     // App update state
     var availableRelease by remember { mutableStateOf<AppReleaseInfo?>(null) }
@@ -307,6 +309,133 @@ fun MainScreen(
         }
     }
 
+    val downloadOnlineMedia: (String, String?, MediaType, AudioFormat, VideoQuality) -> Unit = { sourceUrl, title, mType, aFmt, vQual ->
+        DownloadService.start(
+            context,
+            DownloadRequestConfig(
+                url = sourceUrl,
+                mediaType = mType,
+                videoQuality = vQual,
+                audioFormat = aFmt,
+                downloadPlaylist = false,
+                useAria2c = fastMode,
+                useCookies = useCookies
+            )
+        )
+        val kindText = if (mType == MediaType.AUDIO) "nhạc" else "video (${vQual.label})"
+        val label = title?.take(36)?.let { " \"$it\"" } ?: ""
+        Toast.makeText(context, "Đang tải $kindText$label về máy...", Toast.LENGTH_SHORT).show()
+    }
+
+    // Online Music Download Quality Confirmation Dialog (for YouTube Music tab & Full Player)
+    pendingOnlineDownload?.let { (dlUrl, dlTitle) ->
+        val isDarkDialog = MaterialTheme.colorScheme.background.luminance() < 0.5f
+        val accentPink = if (isDarkDialog) BrandPink else Color(0xFFBE185D)
+        val accentCyan = if (isDarkDialog) BrandCyan else Color(0xFF0284C7)
+        val qualityOptions = listOf(
+            Triple("Nhạc gốc cao nhất (Opus ~160k / 256k)", "Chất lượng âm thanh tốt nhất từ YouTube, siêu nhẹ", true),
+            Triple("Nhạc M4A chuẩn (AAC 128k)", "Tương thích mọi điện thoại, loa & đầu xe hơi", true),
+            Triple("Video Full HD (1080p MP4)", "Tải cả hình ảnh MV sắc nét kèm âm thanh", false),
+            Triple("Video HD (720p MP4)", "Tải MV dung lượng gọn nhẹ, xem mượt", false)
+        )
+        AlertDialog(
+            onDismissRequest = { pendingOnlineDownload = null },
+            title = {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Chọn chất lượng tải về", fontWeight = FontWeight.ExtraBold)
+                    Text(
+                        text = dlTitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    qualityOptions.forEachIndexed { idx, (label, sub, isAudioOpt) ->
+                        val isSelected = selectedOnlineQualityIdx == idx
+                        val optAccent = if (isAudioOpt) accentPink else accentCyan
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .border(
+                                    width = if (isSelected) 1.5.dp else 1.dp,
+                                    color = if (isSelected) optAccent else MaterialTheme.colorScheme.outlineVariant,
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                                .clickable { selectedOnlineQualityIdx = idx },
+                            color = if (isSelected) optAccent.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceContainerLow
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .clip(CircleShape)
+                                        .border(
+                                            width = 2.dp,
+                                            color = if (isSelected) optAccent else MaterialTheme.colorScheme.outline,
+                                            shape = CircleShape
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (isSelected) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(9.dp)
+                                                .clip(CircleShape)
+                                                .background(optAccent)
+                                        )
+                                    }
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                        color = if (isSelected) optAccent else MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = sub,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        when (selectedOnlineQualityIdx) {
+                            0 -> downloadOnlineMedia(dlUrl, dlTitle, MediaType.AUDIO, AudioFormat.ORIGINAL, VideoQuality.BEST)
+                            1 -> downloadOnlineMedia(dlUrl, dlTitle, MediaType.AUDIO, AudioFormat.M4A, VideoQuality.BEST)
+                            2 -> downloadOnlineMedia(dlUrl, dlTitle, MediaType.VIDEO, AudioFormat.ORIGINAL, VideoQuality.Q1080)
+                            else -> downloadOnlineMedia(dlUrl, dlTitle, MediaType.VIDEO, AudioFormat.ORIGINAL, VideoQuality.Q720)
+                        }
+                        pendingOnlineDownload = null
+                    },
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text("Tải xuống", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingOnlineDownload = null }) {
+                    Text("Hủy")
+                }
+            }
+        )
+    }
+
     // Delete Confirmation Dialog
     itemPendingDelete?.let { item ->
         AlertDialog(
@@ -386,23 +515,6 @@ fun MainScreen(
             }
         }
         context.startActivity(Intent.createChooser(intent, if (item.isOnlineStream) "Chia sẻ bài hát" else "Chia sẻ tệp"))
-    }
-
-    val downloadOnlineAudio: (String, String?) -> Unit = { sourceUrl, title ->
-        DownloadService.start(
-            context,
-            DownloadRequestConfig(
-                url = sourceUrl,
-                mediaType = MediaType.AUDIO,
-                videoQuality = videoQuality,
-                audioFormat = audioFormat,
-                downloadPlaylist = false,
-                useAria2c = fastMode,
-                useCookies = useCookies
-            )
-        )
-        val label = title?.take(36)?.let { " \"$it\"" } ?: ""
-        Toast.makeText(context, "Đang tải nhạc$label về máy...", Toast.LENGTH_SHORT).show()
     }
 
     val openInAppPlayer: (DownloadedMediaItem, List<DownloadedMediaItem>) -> Unit = { clicked, sourceList ->
@@ -760,7 +872,7 @@ fun MainScreen(
                                 }
                             },
                             onDownloadTrackAudio = { track ->
-                                downloadOnlineAudio(track.videoUrl, track.title)
+                                pendingOnlineDownload = track.videoUrl to track.title
                             }
                         )
 
@@ -809,7 +921,7 @@ fun MainScreen(
                                     }
                                 }
                             },
-                            onOpenItem = { item -> openInAppPlayer(item, libraryItems) },
+                            onOpenItem = { item, orderedList -> openInAppPlayer(item, orderedList) },
                             onOpenExternal = { item -> openExternalApp(item) },
                             onShareItem = { item -> shareMediaItem(item) },
                             onRequestDeleteItem = { item -> itemPendingDelete = item }
@@ -880,7 +992,7 @@ fun MainScreen(
                 onOpenExternal = openExternalApp,
                 onDownloadOnlineTrack = { track ->
                     track.onlineSourceUrl?.let { url ->
-                        downloadOnlineAudio(url, track.displayName)
+                        pendingOnlineDownload = url to track.displayName
                     }
                 }
             )

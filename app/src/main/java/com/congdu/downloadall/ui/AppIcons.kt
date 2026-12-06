@@ -988,4 +988,35 @@ object AppVectorIcons {
             }
         }.build()
     }
+
+    val Lyrics: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "Lyrics",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(4f, 6f)
+                horizontalLineTo(16f)
+                moveTo(4f, 11f)
+                horizontalLineTo(14f)
+                moveTo(4f, 16f)
+                horizontalLineTo(10f)
+                moveTo(18f, 10f)
+                verticalLineTo(17.5f)
+                moveTo(18f, 10f)
+                lineTo(21f, 9f)
+                moveTo(18f, 17.5f)
+                arcTo(2f, 2f, 0f, true, true, 14f, 17.5f)
+                arcTo(2f, 2f, 0f, true, true, 18f, 17.5f)
+            }
+        }.build()
+    }
 }

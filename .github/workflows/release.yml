@@ -77,9 +77,7 @@ jobs:
             - **`DownloadAll-${{ steps.release_tag.outputs.tag }}-armeabi-v7a.apk`**: Dành cho điện thoại Android đời cũ (32-bit).
 
             ### Tính năng mới ở ${{ steps.release_tag.outputs.tag }}
-            - **Tab riêng "Nghe nhạc" (tương tự YouTube Music, không quảng cáo):**
-              - Tìm kiếm bài hát, ca sĩ, bản remix trực tiếp từ YouTube, kèm gợi ý thể loại nhanh và mục **Nghe gần đây** lưu cục bộ.
-              - Phát nhạc nền khi tắt màn hình với đầy đủ điều khiển màn hình khóa, Bluetooth, tua **−10s / +10s**, tốc độ `0.25x–3x`, Hi-Fi Boost, hẹn giờ tắt tùy chỉnh và danh sách phát tự động chuyển bài.
-              - **Chuyển bài mượt & ổn định:** Tự động giải mã trước (prefetch) bài kế tiếp, bộ nhớ đệm luồng 90 phút và tự động khôi phục luồng nếu tạm dừng lâu.
-              - **Tải nhạc offline 1 chạm:** Bấm tải trực tiếp trên từng bài trong kết quả tìm kiếm hoặc ngay trên thanh trên cùng của trình phát toàn màn hình.
+            - **Sắp xếp Thư viện Đã tải linh hoạt:** Cho phép sắp xếp theo **Ngày (Mới nhất / Cũ nhất)**, **Tên (A–Z / Z–A)** và **Dung lượng (Lớn / Nhỏ)**; tự lưu tùy chọn và phát danh sách nhạc đúng theo thứ tự đã chọn.
+            - **Xác nhận chất lượng tải trên tab Nghe nhạc & trình phát:** Hộp thoại chọn nhanh **Nhạc gốc cao nhất (Opus ~160k/256k)**, **Nhạc M4A (128k)** hoặc **Video 1080p / 720p** trước khi tải.
+            - **Tìm lời bài hát (Lyrics) ngay trong trình phát nhạc:** Hỗ trợ lời đồng bộ theo thời gian (tự tô sáng câu đang hát, tự cuộn & chạm vào câu lời để tua nhanh) cùng ô chỉnh từ khóa tìm thủ công cho mọi bài hát offline lẫn online.
           files: release-apks/*.apk

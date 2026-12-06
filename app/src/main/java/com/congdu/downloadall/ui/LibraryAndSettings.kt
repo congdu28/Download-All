@@ -85,6 +85,7 @@ import com.congdu.downloadall.data.AppThemeMode
 import com.congdu.downloadall.data.CookiePlatform
 import com.congdu.downloadall.data.CookieStorage
 import com.congdu.downloadall.data.DownloadedMediaItem
+import com.congdu.downloadall.data.LibrarySortMode
 import com.congdu.downloadall.data.LibraryThumbnailCache
 import com.congdu.downloadall.data.MediaTechInfo
 import com.congdu.downloadall.data.SavedMediaKind
@@ -111,7 +112,7 @@ fun RedesignedLibraryTab(
     includeDeviceAudio: Boolean,
     onToggleDeviceAudio: () -> Unit,
     onRefresh: () -> Unit,
-    onOpenItem: (DownloadedMediaItem) -> Unit,
+    onOpenItem: (DownloadedMediaItem, List<DownloadedMediaItem>) -> Unit,
     onOpenExternal: (DownloadedMediaItem) -> Unit,
     onShareItem: (DownloadedMediaItem) -> Unit,
     onRequestDeleteItem: (DownloadedMediaItem) -> Unit
@@ -119,21 +120,36 @@ fun RedesignedLibraryTab(
     val context = LocalContext.current
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val devicePillAccent = if (isDark) BrandPink else Color(0xFFBE185D)
+    val sortAccent = if (isDark) BrandCyan else Color(0xFF0284C7)
     val dateFormat = remember { SimpleDateFormat("dd/MM", Locale.getDefault()) }
     var selectedFilter by remember { mutableStateOf<SavedMediaKind?>(null) }
     var searchQuery by remember { mutableStateOf("") }
+    var sortMode by remember { mutableStateOf(AppPreferences.getLibrarySortMode(context)) }
+    var showSortMenu by remember { mutableStateOf(false) }
 
     val videoCount = remember(items) { items.count { it.kind == SavedMediaKind.VIDEO } }
     val audioCount = remember(items) { items.count { it.kind == SavedMediaKind.AUDIO } }
     val imageCount = remember(items) { items.count { it.kind == SavedMediaKind.IMAGE } }
     val deviceAudioCount = remember(items) { items.count { it.isFromDevice } }
 
-    val filteredItems = remember(items, selectedFilter, searchQuery) {
-        items.filter { item ->
+    val filteredItems = remember(items, selectedFilter, searchQuery, sortMode) {
+        val filtered = items.filter { item ->
             val matchKind = selectedFilter == null || item.kind == selectedFilter
             val matchQuery = searchQuery.isBlank() ||
                 item.displayName.contains(searchQuery.trim(), ignoreCase = true)
             matchKind && matchQuery
+        }
+        when (sortMode) {
+            LibrarySortMode.DATE_DESC -> filtered.sortedByDescending { it.dateAddedSeconds }
+            LibrarySortMode.DATE_ASC -> filtered.sortedBy { it.dateAddedSeconds }
+            LibrarySortMode.NAME_ASC -> filtered.sortedBy {
+                LibraryThumbnailCache.cleanTrackTitle(it.displayName).lowercase(Locale.getDefault())
+            }
+            LibrarySortMode.NAME_DESC -> filtered.sortedByDescending {
+                LibraryThumbnailCache.cleanTrackTitle(it.displayName).lowercase(Locale.getDefault())
+            }
+            LibrarySortMode.SIZE_DESC -> filtered.sortedByDescending { it.sizeBytes }
+            LibrarySortMode.SIZE_ASC -> filtered.sortedBy { it.sizeBytes }
         }
     }
 
@@ -279,38 +295,102 @@ fun RedesignedLibraryTab(
             Spacer(Modifier.height(8.dp))
         }
 
-        // 3. Modern Pill Filter Tabs
+        // 3. Modern Pill Filter Tabs + Sort Mode Selector
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            LibraryPillTab(
-                label = "Tất cả (${items.size})",
-                selected = selectedFilter == null,
-                gradient = listOf(BrandCyan, BrandBlue),
-                onClick = { selectedFilter = null }
-            )
-            LibraryPillTab(
-                label = "Video ($videoCount)",
-                selected = selectedFilter == SavedMediaKind.VIDEO,
-                gradient = listOf(BrandCyan, BrandBlue),
-                onClick = { selectedFilter = SavedMediaKind.VIDEO }
-            )
-            LibraryPillTab(
-                label = "Nhạc ($audioCount)",
-                selected = selectedFilter == SavedMediaKind.AUDIO,
-                gradient = listOf(BrandViolet, BrandPink),
-                onClick = { selectedFilter = SavedMediaKind.AUDIO }
-            )
-            LibraryPillTab(
-                label = "Ảnh ($imageCount)",
-                selected = selectedFilter == SavedMediaKind.IMAGE,
-                gradient = listOf(BrandEmerald, BrandCyan),
-                onClick = { selectedFilter = SavedMediaKind.IMAGE }
-            )
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                LibraryPillTab(
+                    label = "Tất cả (${items.size})",
+                    selected = selectedFilter == null,
+                    gradient = listOf(BrandCyan, BrandBlue),
+                    onClick = { selectedFilter = null }
+                )
+                LibraryPillTab(
+                    label = "Video ($videoCount)",
+                    selected = selectedFilter == SavedMediaKind.VIDEO,
+                    gradient = listOf(BrandCyan, BrandBlue),
+                    onClick = { selectedFilter = SavedMediaKind.VIDEO }
+                )
+                LibraryPillTab(
+                    label = "Nhạc ($audioCount)",
+                    selected = selectedFilter == SavedMediaKind.AUDIO,
+                    gradient = listOf(BrandViolet, BrandPink),
+                    onClick = { selectedFilter = SavedMediaKind.AUDIO }
+                )
+                LibraryPillTab(
+                    label = "Ảnh ($imageCount)",
+                    selected = selectedFilter == SavedMediaKind.IMAGE,
+                    gradient = listOf(BrandEmerald, BrandCyan),
+                    onClick = { selectedFilter = SavedMediaKind.IMAGE }
+                )
+            }
+
+            Box {
+                Surface(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .border(
+                            width = 1.dp,
+                            color = if (sortMode != LibrarySortMode.DATE_DESC) sortAccent else MaterialTheme.colorScheme.outlineVariant,
+                            shape = CircleShape
+                        )
+                        .clickable { showSortMenu = true },
+                    color = if (sortMode != LibrarySortMode.DATE_DESC) sortAccent.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(
+                            text = sortMode.label,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (sortMode != LibrarySortMode.DATE_DESC) sortAccent else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        Icon(
+                            imageVector = AppVectorIcons.ChevronDown,
+                            contentDescription = "Sắp xếp",
+                            tint = if (sortMode != LibrarySortMode.DATE_DESC) sortAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                }
+                DropdownMenu(
+                    expanded = showSortMenu,
+                    onDismissRequest = { showSortMenu = false }
+                ) {
+                    LibrarySortMode.entries.forEach { mode ->
+                        val isSelected = sortMode == mode
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = if (isSelected) "✓ ${mode.label}" else mode.label,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isSelected) sortAccent else MaterialTheme.colorScheme.onSurface
+                                )
+                            },
+                            onClick = {
+                                sortMode = mode
+                                AppPreferences.setLibrarySortMode(context, mode)
+                                showSortMenu = false
+                            }
+                        )
+                    }
+                }
+            }
         }
 
         if (filteredItems.isEmpty()) {
@@ -352,7 +432,7 @@ fun RedesignedLibraryTab(
                         item = item,
                         sizeLabel = Formatter.formatShortFileSize(context, item.sizeBytes),
                         dateLabel = dateFormat.format(Date(item.dateAddedSeconds * 1000L)),
-                        onOpen = { onOpenItem(item) },
+                        onOpen = { onOpenItem(item, filteredItems) },
                         onOpenExternal = { onOpenExternal(item) },
                         onShare = { onShareItem(item) },
                         onDelete = { onRequestDeleteItem(item) }

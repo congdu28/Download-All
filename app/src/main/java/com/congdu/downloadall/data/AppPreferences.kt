@@ -20,6 +20,15 @@ enum class AppThemeMode(val label: String) {
     DARK("Tối")
 }
 
+enum class LibrarySortMode(val label: String) {
+    DATE_DESC("Mới nhất"),
+    DATE_ASC("Cũ nhất"),
+    NAME_ASC("Tên A–Z"),
+    NAME_DESC("Tên Z–A"),
+    SIZE_DESC("Dung lượng lớn"),
+    SIZE_ASC("Dung lượng nhỏ")
+}
+
 data class StorageSettings(
     val mode: StorageMode = StorageMode.AUTO,
     val customTreeUri: Uri? = null,
@@ -33,6 +42,7 @@ object AppPreferences {
     private const val KEY_CUSTOM_LABEL = "custom_display_path"
     private const val KEY_THEME_MODE = "theme_mode"
     private const val KEY_INCLUDE_DEVICE_AUDIO = "include_device_audio"
+    private const val KEY_LIBRARY_SORT_MODE = "library_sort_mode"
     private const val KEY_LAST_CORE_AUTO_UPDATE_MS = "last_core_auto_update_ms"
     private const val KEY_RECENT_ONLINE_TRACKS = "recent_online_tracks_json"
 
@@ -104,6 +114,20 @@ object AppPreferences {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putBoolean(KEY_INCLUDE_DEVICE_AUDIO, enabled)
+            .apply()
+    }
+
+    fun getLibrarySortMode(context: Context): LibrarySortMode {
+        val saved = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_LIBRARY_SORT_MODE, LibrarySortMode.DATE_DESC.name)
+        return runCatching { LibrarySortMode.valueOf(saved ?: LibrarySortMode.DATE_DESC.name) }
+            .getOrDefault(LibrarySortMode.DATE_DESC)
+    }
+
+    fun setLibrarySortMode(context: Context, mode: LibrarySortMode) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_LIBRARY_SORT_MODE, mode.name)
             .apply()
     }
 

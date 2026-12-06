@@ -34,11 +34,13 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -74,7 +76,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -88,6 +92,8 @@ import kotlinx.coroutines.withContext
 import java.util.Locale
 import com.congdu.downloadall.data.DownloadedMediaItem
 import com.congdu.downloadall.data.LibraryThumbnailCache
+import com.congdu.downloadall.data.LyricsFetcher
+import com.congdu.downloadall.data.LyricsResult
 import com.congdu.downloadall.service.MusicPlayerController
 import com.congdu.downloadall.service.MusicPlayerState
 import com.congdu.downloadall.service.RepeatMode
@@ -468,6 +474,7 @@ fun FullMusicPlayerOverlay(
     var showSpeedDialog by remember { mutableStateOf(false) }
     var showTimerDialog by remember { mutableStateOf(false) }
     var showQueueDialog by remember { mutableStateOf(false) }
+    var showLyricsDialog by remember { mutableStateOf(false) }
 
     BackHandler { onMinimize() }
 
@@ -500,6 +507,16 @@ fun FullMusicPlayerOverlay(
                 showQueueDialog = false
             },
             onDismiss = { showQueueDialog = false }
+        )
+    }
+
+    if (showLyricsDialog) {
+        LyricsViewerDialog(
+            trackTitle = state.title.ifBlank { LibraryThumbnailCache.cleanTrackTitle(currentItem.displayName) },
+            trackArtist = state.artist,
+            durationMs = state.durationMs,
+            onSeekTo = { targetMs -> MusicPlayerController.seekTo(context, targetMs) },
+            onDismiss = { showLyricsDialog = false }
         )
     }
 
@@ -835,6 +852,14 @@ fun FullMusicPlayerOverlay(
                             onClick = { showSpeedDialog = true }
                         )
 
+                        PlayerToolPill(
+                            icon = AppVectorIcons.Lyrics,
+                            label = "Lời bài hát",
+                            active = showLyricsDialog,
+                            isDark = isDark,
+                            onClick = { showLyricsDialog = true }
+                        )
+
                         MusicSleepTimerPill(
                             isDark = isDark,
                             onClick = { showTimerDialog = true }
@@ -972,7 +997,7 @@ private fun PlayerToolPill(
         modifier = Modifier
             .clip(RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
+            .padding(horizontal = 5.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
@@ -985,8 +1010,10 @@ private fun PlayerToolPill(
         Text(
             text = label,
             color = if (active) activeTint else idleTextTint,
-            fontSize = 10.sp,
-            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+            fontSize = 9.5.sp,
+            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+            softWrap = false
         )
     }
 }
@@ -1306,6 +1333,329 @@ private fun MusicMiniProgressBar(
         color = BrandPink,
         trackColor = trackBg
     )
+}
+
+@Composable
+private fun LyricsViewerDialog(
+    trackTitle: String,
+    trackArtist: String,
+    durationMs: Int,
+    onSeekTo: (Int) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val activeAccent = if (isDark) BrandPink else Color(0xFFBE185D)
+    val syncBadgeColor = if (isDark) BrandCyan else Color(0xFF0284C7)
+
+    val defaultQuery = remember(trackTitle, trackArtist) {
+        LyricsFetcher.buildDefaultQuery(trackTitle, trackArtist)
+    }
+    var searchInput by remember(defaultQuery) { mutableStateOf(defaultQuery) }
+    var activeQuery by remember(defaultQuery) { mutableStateOf(defaultQuery) }
+    var searchTrigger by remember { mutableIntStateOf(0) }
+
+    var isLoading by remember { mutableStateOf(true) }
+    var lyricsResult by remember { mutableStateOf<LyricsResult?>(null) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(activeQuery, searchTrigger) {
+        if (activeQuery.isBlank()) {
+            isLoading = false
+            lyricsResult = null
+            errorMsg = "Hãy nhập tên bài hát để tìm lời."
+            return@LaunchedEffect
+        }
+        isLoading = true
+        errorMsg = null
+        LyricsFetcher.searchLyrics(activeQuery, durationMs)
+            .onSuccess { res ->
+                lyricsResult = res
+                isLoading = false
+                if (res == null || !res.hasLyrics) {
+                    errorMsg = "Chưa tìm thấy lời cho \"$activeQuery\". Hãy thử rút gọn tên bài hát rồi bấm Tìm."
+                }
+            }
+            .onFailure {
+                lyricsResult = null
+                isLoading = false
+                errorMsg = "Không thể kết nối máy chủ lời bài hát. Vui lòng thử lại."
+            }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 12.dp, vertical = 20.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            val dialogMaxHeight = (maxHeight * 0.86f).coerceIn(340.dp, 720.dp)
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 560.dp)
+                    .heightIn(max = dialogMaxHeight),
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 8.dp
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(24.dp))
+                ) {
+                    // Header
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 18.dp, end = 10.dp, top = 14.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "Lời bài hát",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                if (lyricsResult?.hasSynced == true) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = syncBadgeColor.copy(alpha = 0.14f)
+                                    ) {
+                                        Text(
+                                            text = "Đồng bộ • Chạm để tua",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = syncBadgeColor,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            Text(
+                                text = lyricsResult?.let {
+                                    val artistPart = if (it.artistName.isNotBlank()) " • ${it.artistName}" else ""
+                                    "${it.trackName}$artistPart (${it.source})"
+                                } ?: trackTitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        IconButton(onClick = onDismiss) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Đóng",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    // Editable Search Bar so user can refine lyrics query anytime
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = searchInput,
+                            onValueChange = { searchInput = it },
+                            modifier = Modifier.weight(1f),
+                            placeholder = { Text("Tên bài hát / ca sĩ...", style = MaterialTheme.typography.bodySmall) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(
+                                onSearch = {
+                                    keyboardController?.hide()
+                                    activeQuery = searchInput.trim()
+                                    searchTrigger++
+                                }
+                            ),
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.Search,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            },
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = activeAccent,
+                                unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
+                            )
+                        )
+                        Surface(
+                            modifier = Modifier
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    keyboardController?.hide()
+                                    activeQuery = searchInput.trim()
+                                    searchTrigger++
+                                },
+                            color = activeAccent
+                        ) {
+                            Box(
+                                modifier = Modifier.padding(horizontal = 14.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Tìm",
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
+                        }
+                    }
+
+                    // Lyrics Body
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f, fill = false)
+                            .heightIn(min = 200.dp)
+                    ) {
+                        when {
+                            isLoading -> {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 44.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    CircularProgressIndicator(color = activeAccent, strokeWidth = 3.dp)
+                                    Text(
+                                        text = "Đang tìm lời bài hát...",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+
+                            lyricsResult?.hasSynced == true -> {
+                                SyncedLyricsList(
+                                    lines = lyricsResult!!.syncedLines,
+                                    activeAccent = activeAccent,
+                                    isDark = isDark,
+                                    onSeekTo = onSeekTo
+                                )
+                            }
+
+                            lyricsResult?.hasLyrics == true -> {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .verticalScroll(rememberScrollState())
+                                        .padding(horizontal = 18.dp, vertical = 12.dp)
+                                ) {
+                                    Text(
+                                        text = lyricsResult!!.plainLyrics,
+                                        style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 28.sp),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+
+                            else -> {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 24.dp, vertical = 36.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = errorMsg ?: "Không tìm thấy lời bài hát.",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SyncedLyricsList(
+    lines: List<com.congdu.downloadall.data.LyricLine>,
+    activeAccent: Color,
+    isDark: Boolean,
+    onSeekTo: (Int) -> Unit
+) {
+    val positionMs by MusicPlayerController.positionMs.collectAsStateWithLifecycle()
+    val activeIdx = remember(positionMs, lines) {
+        var idx = -1
+        for (i in lines.indices) {
+            if (lines[i].timeMs <= positionMs + 250) idx = i else break
+        }
+        idx
+    }
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(activeIdx) {
+        if (activeIdx >= 0) {
+            val target = (activeIdx - 2).coerceAtLeast(0)
+            runCatching { listState.animateScrollToItem(target) }
+        }
+    }
+
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        itemsIndexed(lines, key = { idx, line -> "${idx}_${line.timeMs}" }) { idx, line ->
+            val isCurrent = idx == activeIdx
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { onSeekTo(line.timeMs) },
+                color = if (isCurrent) {
+                    activeAccent.copy(alpha = if (isDark) 0.18f else 0.11f)
+                } else {
+                    Color.Transparent
+                }
+            ) {
+                Text(
+                    text = line.text,
+                    style = if (isCurrent) {
+                        MaterialTheme.typography.titleMedium.copy(lineHeight = 26.sp)
+                    } else {
+                        MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp)
+                    },
+                    fontWeight = if (isCurrent) FontWeight.ExtraBold else FontWeight.Medium,
+                    color = if (isCurrent) {
+                        activeAccent
+                    } else {
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = if (idx < activeIdx) 0.55f else 0.82f)
+                    },
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                )
+            }
+        }
+    }
 }
 
 @Composable
