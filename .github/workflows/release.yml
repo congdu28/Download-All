@@ -76,8 +76,7 @@ jobs:
             - **`DownloadAll-${{ steps.release_tag.outputs.tag }}-arm64-v8a.apk`** *(Khuyên dùng)*: Nhẹ, tối ưu cho hầu hết điện thoại Android hiện đại (64-bit).
             - **`DownloadAll-${{ steps.release_tag.outputs.tag }}-armeabi-v7a.apk`**: Dành cho điện thoại Android đời cũ (32-bit).
 
-            ### Tính năng mới ở ${{ steps.release_tag.outputs.tag }}
-            - **Sắp xếp Thư viện Đã tải linh hoạt:** Cho phép sắp xếp theo **Ngày (Mới nhất / Cũ nhất)**, **Tên (A–Z / Z–A)** và **Dung lượng (Lớn / Nhỏ)**; tự lưu tùy chọn và phát danh sách nhạc đúng theo thứ tự đã chọn.
-            - **Xác nhận chất lượng tải trên tab Nghe nhạc & trình phát:** Hộp thoại chọn nhanh **Nhạc gốc cao nhất (Opus ~160k/256k)**, **Nhạc M4A (128k)** hoặc **Video 1080p / 720p** trước khi tải.
-            - **Tìm lời bài hát (Lyrics) ngay trong trình phát nhạc:** Hỗ trợ lời đồng bộ theo thời gian (tự tô sáng câu đang hát, tự cuộn & chạm vào câu lời để tua nhanh) cùng ô chỉnh từ khóa tìm thủ công cho mọi bài hát offline lẫn online.
+            ### Cải tiến tìm kiếm & trải nghiệm ở ${{ steps.release_tag.outputs.tag }}
+            - **Gợi ý tìm kiếm theo thời gian thực (Autocomplete):** Khi gõ tên bài hát, ca sĩ hoặc từ khóa ở cả tab **Nghe nhạc** lẫn tab **Tải về**, app tự động hiện danh sách đề xuất liên quan từ YouTube (có bộ nhớ đệm RAM siêu mượt, chạm là tìm ngay).
+            - **Sửa lỗi tự bật lại bàn phím sau khi thoát trình phát nhạc:** Tự động bỏ focus ô tìm kiếm (`clearFocus`) và ẩn bàn phím khi tìm kiếm, chọn bài hát, chuyển tab hoặc đóng trình phát nhạc toàn màn hình.
           files: release-apks/*.apk

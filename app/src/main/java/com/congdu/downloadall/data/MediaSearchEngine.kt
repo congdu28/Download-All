@@ -1,5 +1,6 @@
 package com.congdu.downloadall.data
 
+import android.util.LruCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -51,6 +52,54 @@ object MediaSearchEngine {
 
     private const val DESKTOP_UA =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
+    private val suggestCache = LruCache<String, List<String>>(40)
+
+    /**
+     * Fetches live YouTube search autocomplete suggestions (<100ms, cached in memory).
+     */
+    suspend fun fetchSuggestions(query: String, limit: Int = 7): List<String> = withContext(Dispatchers.IO) {
+        val trimmed = query.trim()
+        if (trimmed.length < 2) return@withContext emptyList()
+        val cacheKey = trimmed.lowercase()
+        suggestCache.get(cacheKey)?.let { return@withContext it.take(limit) }
+
+        val fetched = runCatching {
+            val encoded = URLEncoder.encode(trimmed, "UTF-8")
+            val url = "https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&hl=vi&q=$encoded"
+            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                instanceFollowRedirects = true
+                connectTimeout = 5_000
+                readTimeout = 6_000
+                setRequestProperty("User-Agent", DESKTOP_UA)
+                setRequestProperty("Accept", "application/json")
+            }
+            val code = conn.responseCode
+            val body = if (code in 200..299) {
+                conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            } else null
+            conn.disconnect()
+
+            if (body.isNullOrBlank()) return@runCatching emptyList()
+            val root = JSONArray(body)
+            val arr = root.optJSONArray(1) ?: return@runCatching emptyList()
+            val out = ArrayList<String>(minOf(arr.length(), limit))
+            for (i in 0 until arr.length()) {
+                val s = arr.optString(i).trim()
+                if (s.isNotBlank() && !s.equals(trimmed, ignoreCase = true)) {
+                    out.add(s)
+                    if (out.size >= limit) break
+                }
+            }
+            out
+        }.getOrDefault(emptyList())
+
+        if (fetched.isNotEmpty()) {
+            suggestCache.put(cacheKey, fetched)
+        }
+        fetched
+    }
 
     suspend fun searchPage(
         query: String,

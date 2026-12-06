@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -43,6 +44,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -59,6 +61,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -79,6 +82,7 @@ import com.congdu.downloadall.data.SearchSource
 import com.congdu.downloadall.service.MusicPlayerController
 import com.congdu.downloadall.ui.theme.BrandPink
 import com.congdu.downloadall.ui.theme.BrandViolet
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -122,6 +126,7 @@ fun YouTubeMusicTab(
     onDownloadTrackAudio: (MediaSearchResult) -> Unit
 ) {
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val scope = rememberCoroutineScope()
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
@@ -132,6 +137,8 @@ fun YouTubeMusicTab(
     val activeOnlineUrl = musicState.currentItem?.onlineSourceUrl
 
     var query by rememberSaveable { mutableStateOf("") }
+    var suggestions by remember { mutableStateOf<List<String>>(emptyList()) }
+    var showSuggestions by remember { mutableStateOf(false) }
     var isSearching by remember { mutableStateOf(false) }
     var isLoadingMore by remember { mutableStateOf(false) }
     var searchResults by remember { mutableStateOf<List<MediaSearchResult>>(emptyList()) }
@@ -140,6 +147,17 @@ fun YouTubeMusicTab(
     var searchError by remember { mutableStateOf<String?>(null) }
     var activeSearchKey by remember { mutableStateOf("") }
     var recentTracks by remember { mutableStateOf(AppPreferences.loadRecentOnlineTracks(context)) }
+
+    // Debounced live YouTube autocomplete suggestions while typing
+    LaunchedEffect(query, showSuggestions) {
+        val trimmed = query.trim()
+        if (!showSuggestions || trimmed.length < 2) {
+            suggestions = emptyList()
+            return@LaunchedEffect
+        }
+        delay(220L)
+        suggestions = MediaSearchEngine.fetchSuggestions(trimmed, limit = 7)
+    }
 
     val quickChips = remember {
         listOf(
@@ -155,6 +173,9 @@ fun YouTubeMusicTab(
     val runSearch: (String) -> Unit = { rawQuery ->
         val trimmed = rawQuery.trim()
         if (trimmed.isNotBlank()) {
+            showSuggestions = false
+            suggestions = emptyList()
+            focusManager.clearFocus(force = true)
             keyboardController?.hide()
             query = trimmed
             isSearching = true
@@ -210,6 +231,10 @@ fun YouTubeMusicTab(
     val playFromList: (List<MediaSearchResult>, Int) -> Unit = { list, idx ->
         val picked = list.getOrNull(idx)
         if (picked != null) {
+            showSuggestions = false
+            suggestions = emptyList()
+            focusManager.clearFocus(force = true)
+            keyboardController?.hide()
             if (engineState !is EngineState.Ready) {
                 Toast.makeText(context, "Lõi phát nhạc đang khởi tạo, vui lòng đợi vài giây...", Toast.LENGTH_SHORT).show()
             } else {
@@ -277,7 +302,9 @@ fun YouTubeMusicTab(
                 value = query,
                 onValueChange = {
                     query = it
+                    showSuggestions = it.trim().length >= 2
                     if (it.isBlank()) {
+                        suggestions = emptyList()
                         searchResults = emptyList()
                         nextCursor = null
                         reachedEnd = false
@@ -310,6 +337,8 @@ fun YouTubeMusicTab(
                     {
                         IconButton(onClick = {
                             query = ""
+                            showSuggestions = false
+                            suggestions = emptyList()
                             searchResults = emptyList()
                             nextCursor = null
                             reachedEnd = false
@@ -343,6 +372,53 @@ fun YouTubeMusicTab(
                     fontWeight = FontWeight.Bold,
                     style = MaterialTheme.typography.labelLarge
                 )
+            }
+        }
+
+        // Live Autocomplete Suggestions Dropdown
+        if (showSuggestions && suggestions.isNotEmpty()) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp)),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 4.dp
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    suggestions.forEachIndexed { idx, suggestion ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { runSearch(suggestion) }
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Search,
+                                contentDescription = null,
+                                tint = pinkAccent.copy(alpha = 0.8f),
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = suggestion,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        if (idx < suggestions.lastIndex) {
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                            )
+                        }
+                    }
+                }
             }
         }
 

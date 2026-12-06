@@ -103,6 +103,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -166,6 +167,8 @@ fun MainScreen(
     onConsumeIncomingEvent: () -> Unit
 ) {
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
+    val rootKeyboardController = LocalSoftwareKeyboardController.current
     val scope = rememberCoroutineScope()
 
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -266,6 +269,12 @@ fun MainScreen(
             availableRelease = result.release
             showStartupUpdateDialog = true
         }
+    }
+
+    // Prevent soft keyboard from popping back up when opening/closing the full Music Player or switching tabs!
+    LaunchedEffect(showFullMusicPlayer, selectedTab) {
+        focusManager.clearFocus(force = true)
+        rootKeyboardController?.hide()
     }
 
     // Consume external Share Sheet intent
@@ -1125,6 +1134,7 @@ private fun DownloadTab(
     onRetryEngineInit: () -> Unit
 ) {
     val clipboard = LocalClipboardManager.current
+    val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val searchScope = rememberCoroutineScope()
     val isEngineReady = engineState is EngineState.Ready
@@ -1137,6 +1147,8 @@ private fun DownloadTab(
     val galleryUrls = linkPreview?.galleryImageUrls.orEmpty()
 
     var searchSource by remember { mutableStateOf(SearchSource.YOUTUBE) }
+    var homeSuggestions by remember { mutableStateOf<List<String>>(emptyList()) }
+    var showHomeSuggestions by remember { mutableStateOf(false) }
     var isSearching by remember { mutableStateOf(false) }
     var isLoadingMoreSearch by remember { mutableStateOf(false) }
     var searchResults by remember { mutableStateOf<List<MediaSearchResult>>(emptyList()) }
@@ -1200,6 +1212,9 @@ private fun DownloadTab(
     val triggerSearch: (SearchSource) -> Unit = { source ->
         val q = urlInput.trim()
         if (q.isNotBlank() && !hasValidUrl) {
+            showHomeSuggestions = false
+            homeSuggestions = emptyList()
+            focusManager.clearFocus(force = true)
             keyboardController?.hide()
             searchSource = source
             isSearching = true
@@ -1255,6 +1270,17 @@ private fun DownloadTab(
                 }
             }
         }
+    }
+
+    // Debounced live YouTube search suggestions when typing a keyword in the Home search bar
+    LaunchedEffect(urlInput, isSearchQueryMode, showHomeSuggestions) {
+        val trimmed = urlInput.trim()
+        if (!isSearchQueryMode || !showHomeSuggestions || trimmed.length < 2) {
+            homeSuggestions = emptyList()
+            return@LaunchedEffect
+        }
+        delay(220L)
+        homeSuggestions = MediaSearchEngine.fetchSuggestions(trimmed, limit = 6)
     }
 
     LaunchedEffect(urlInput) {
@@ -1357,7 +1383,13 @@ private fun DownloadTab(
         // 2. Clean Link & Search Input Bar (paste link OR type song/video name to search YouTube/TikTok!)
         OutlinedTextField(
             value = urlInput,
-            onValueChange = onUrlChange,
+            onValueChange = { next ->
+                onUrlChange(next)
+                val trimmed = next.trim()
+                val looksLikeUrl = trimmed.startsWith("http://") || trimmed.startsWith("https://")
+                showHomeSuggestions = !looksLikeUrl && trimmed.length >= 2
+                if (!showHomeSuggestions) homeSuggestions = emptyList()
+            },
             modifier = Modifier.fillMaxWidth(),
             placeholder = {
                 Text(
@@ -1429,6 +1461,8 @@ private fun DownloadTab(
                                 val clip = clipboard.getText()?.text.orEmpty()
                                 if (clip.isNotBlank()) {
                                     onUrlChange(MainActivity.extractFirstUrl(clip))
+                                    showHomeSuggestions = false
+                                    homeSuggestions = emptyList()
                                 }
                             },
                         color = MaterialTheme.colorScheme.primaryContainer
@@ -1455,6 +1489,83 @@ private fun DownloadTab(
                 }
             }
         )
+
+        // Live Autocomplete Suggestions for Home Search Bar
+        if (isSearchQueryMode && showHomeSuggestions && homeSuggestions.isNotEmpty()) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp)),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 4.dp
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    homeSuggestions.forEachIndexed { idx, suggestion ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onUrlChange(suggestion)
+                                    showHomeSuggestions = false
+                                    homeSuggestions = emptyList()
+                                    focusManager.clearFocus(force = true)
+                                    keyboardController?.hide()
+                                    searchSource = SearchSource.YOUTUBE
+                                    isSearching = true
+                                    isLoadingMoreSearch = false
+                                    searchError = null
+                                    nextSearchCursor = null
+                                    reachedSearchEnd = false
+                                    val reqKey = "${SearchSource.YOUTUBE.name}|$suggestion"
+                                    lastSearchedKey = reqKey
+                                    searchScope.launch {
+                                        val res = MediaSearchEngine.searchPage(suggestion, SearchSource.YOUTUBE, cursor = null)
+                                        if (lastSearchedKey != reqKey) return@launch
+                                        isSearching = false
+                                        res.onSuccess { page ->
+                                            searchResults = page.items
+                                            nextSearchCursor = page.nextCursor
+                                            reachedSearchEnd = page.nextCursor == null && page.items.isNotEmpty()
+                                            if (page.items.isEmpty()) {
+                                                searchError = "Không tìm thấy kết quả phù hợp trên YouTube"
+                                            }
+                                        }.onFailure { err ->
+                                            searchResults = emptyList()
+                                            nextSearchCursor = null
+                                            searchError = "Lỗi tìm kiếm: ${err.message}"
+                                        }
+                                    }
+                                }
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Search,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = suggestion,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        if (idx < homeSuggestions.lastIndex) {
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                            )
+                        }
+                    }
+                }
+            }
+        }
 
         // 2B. Direct YouTube & TikTok Search Panel (appears automatically when typing a keyword!)
         AnimatedVisibility(
