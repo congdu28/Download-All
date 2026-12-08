@@ -1,5 +1,4 @@
 import asyncio
-import os
 import re
 import shutil
 import subprocess
@@ -35,20 +34,42 @@ from .models import (
     TaskStatus,
     VideoQuality,
 )
-from .preview import _fetch_tiktok_fast_meta
+from .preview import (
+    MOBILE_UA,
+    YOUTUBE_CLIENT_STRATEGIES,
+    _extract_facebook_public_html,
+    _extract_twitter_meta,
+    _facebook_url_candidates,
+    _fetch_tiktok_fast_meta,
+    build_ydl_base_opts,
+    extract_image_urls_smart,
+    format_friendly_error,
+)
 
 
 class DownloadCancelled(Exception):
     pass
 
 
+# Always end with `/best` so platforms without height metadata (FB, Threads, X, Web) never fail with
+# "Requested format is not available".
 VIDEO_FORMAT_MAP: Dict[VideoQuality, str] = {
     VideoQuality.BEST: "bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best[ext=mp4]/best",
-    VideoQuality.Q4K: "bestvideo[height<=2160][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=2160]+bestaudio/best[height<=2160]",
-    VideoQuality.Q2K: "bestvideo[height<=1440][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=1440]+bestaudio/best[height<=1440]",
-    VideoQuality.Q1080: "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=1080]+bestaudio/best[height<=1080]",
-    VideoQuality.Q720: "bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=720]+bestaudio/best[height<=720]",
-    VideoQuality.Q480: "bestvideo[height<=480][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=480]+bestaudio/best[height<=480]",
+    VideoQuality.Q4K: "bestvideo[height<=2160][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=2160]+bestaudio/best[height<=2160]/best",
+    VideoQuality.Q2K: "bestvideo[height<=1440][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=1440]+bestaudio/best[height<=1440]/best",
+    VideoQuality.Q1080: "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=1080]+bestaudio/best[height<=1080]/best",
+    VideoQuality.Q720: "bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=720]+bestaudio/best[height<=720]/best",
+    VideoQuality.Q480: "bestvideo[height<=480][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=480]+bestaudio/best[height<=480]/best",
+}
+
+# Fallback when FFmpeg is NOT installed on the host machine (single-file progressive formats)
+VIDEO_SINGLE_FORMAT_MAP: Dict[VideoQuality, str] = {
+    VideoQuality.BEST: "best[ext=mp4]/best",
+    VideoQuality.Q4K: "best[height<=2160][ext=mp4]/best[height<=2160]/best",
+    VideoQuality.Q2K: "best[height<=1440][ext=mp4]/best[height<=1440]/best",
+    VideoQuality.Q1080: "best[height<=1080][ext=mp4]/best[height<=1080]/best",
+    VideoQuality.Q720: "best[height<=720][ext=mp4]/best[height<=720]/best",
+    VideoQuality.Q480: "best[height<=480][ext=mp4]/best[height<=480]/best",
 }
 
 QUALITY_LABELS: Dict[VideoQuality, str] = {
@@ -77,7 +98,8 @@ def has_aria2c() -> bool:
 
 
 def _sanitize_filename(name: str, fallback: str = "media") -> str:
-    cleaned = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name).strip(". ")
+    cleaned = re.sub(r'[<>:"/\\|?*\x00-\x1f\r\n]+', "_", name or "").strip(". ")
+    cleaned = re.sub(r"\s+", " ", cleaned)
     return cleaned[:120] if cleaned else fallback
 
 
@@ -238,17 +260,31 @@ class DownloadManager:
             return
 
         ensure_directories()
+        platform = detect_platform(req.url)
         self._update(task_id, status=TaskStatus.RUNNING, status_line="Đang kết nối...")
 
         try:
             if req.media_type == MediaType.IMAGE:
                 files = self._download_images(task_id, req, cancel_ev)
+            elif platform == "TikTok":
+                # Fast anti-IP-block TikTok path (matching Mobile TikTokDownloader.kt), fallback to yt-dlp
+                files = self._download_tiktok_direct(task_id, req, cancel_ev)
+                if not files and not cancel_ev.is_set():
+                    self._update(
+                        task_id,
+                        status=TaskStatus.RUNNING,
+                        status_line="Đang chuyển sang kênh dự phòng TikTok (yt-dlp)...",
+                    )
+                    files = self._download_with_ytdlp(task_id, req, cancel_ev, platform)
             else:
-                files = self._download_with_ytdlp(task_id, req, cancel_ev)
+                files = self._download_with_ytdlp(task_id, req, cancel_ev, platform)
 
             if cancel_ev.is_set():
                 self._update(task_id, status=TaskStatus.CANCELLED, status_line="Đã hủy")
                 return
+
+            if not files:
+                raise ValueError("Tải xong nhưng không tìm thấy tệp đầu ra hợp lệ.")
 
             self._update(
                 task_id,
@@ -262,17 +298,117 @@ class DownloadManager:
         except DownloadCancelled:
             self._update(task_id, status=TaskStatus.CANCELLED, speed="", eta="", status_line="Đã hủy")
         except Exception as exc:
-            msg = str(exc).strip() or "Lỗi không xác định khi tải xuống"
-            # Strip ANSI escape codes from yt-dlp error strings
-            msg = re.sub(r"\x1b\[[0-9;]*m", "", msg)
+            friendly = format_friendly_error(str(exc), platform=platform)
             self._update(
                 task_id,
                 status=TaskStatus.FAILED,
                 speed="",
                 eta="",
-                error=msg[:400],
+                error=friendly[:400],
                 status_line="Tải thất bại",
             )
+
+    def _stream_direct_file(
+        self,
+        task_id: str,
+        target_url: str,
+        dest: Path,
+        headers: Dict[str, str],
+        cancel_ev: threading.Event,
+        label: str = "tệp",
+    ) -> Optional[DownloadedFileInfo]:
+        """Stream a direct HTTP media URL to disk with progress reporting and cancel support."""
+        if not is_safe_web_url(target_url):
+            return None
+        last_ui = 0.0
+        start_ts = time.time()
+        downloaded = 0
+
+        try:
+            with httpx.Client(
+                timeout=httpx.Timeout(20.0, read=60.0),
+                follow_redirects=True,
+                headers=headers,
+            ) as client:
+                with client.stream("GET", target_url) as resp:
+                    if resp.status_code not in (200, 206):
+                        return None
+                    total = int(resp.headers.get("content-length") or "0")
+                    with dest.open("wb") as f:
+                        for chunk in resp.iter_bytes(chunk_size=65536):
+                            if cancel_ev.is_set():
+                                raise DownloadCancelled()
+                            if not chunk:
+                                continue
+                            f.write(chunk)
+                            downloaded += len(chunk)
+                            now = time.time()
+                            if now - last_ui >= 0.25:
+                                last_ui = now
+                                elapsed = max(0.1, now - start_ts)
+                                bps = downloaded / elapsed
+                                pct = (downloaded / total * 100.0) if total > 0 else 0.0
+                                eta = ((total - downloaded) / bps) if (total > 0 and bps > 0) else None
+                                self._update(
+                                    task_id,
+                                    status=TaskStatus.RUNNING,
+                                    progress=round(min(pct, 99.5), 1),
+                                    speed=_fmt_speed(bps),
+                                    eta=_fmt_eta(eta),
+                                    status_line=f"Đang tải {label} ({pct:.0f}%)" if total > 0 else f"Đang tải {label}...",
+                                )
+        except DownloadCancelled:
+            if dest.exists():
+                dest.unlink(missing_ok=True)
+            raise
+        except Exception:
+            if dest.exists():
+                dest.unlink(missing_ok=True)
+            return None
+
+        if not dest.exists() or dest.stat().st_size < 1024:
+            dest.unlink(missing_ok=True)
+            return None
+        return file_to_info(dest)
+
+    def _download_tiktok_direct(
+        self, task_id: str, req: DownloadRequest, cancel_ev: threading.Event
+    ) -> List[DownloadedFileInfo]:
+        self._update(task_id, status_line="Đang lấy link TikTok HD không logo...")
+        tt = _fetch_tiktok_fast_meta(req.url)
+        if not tt or cancel_ev.is_set():
+            return []
+
+        title = tt.get("title") or "TikTok"
+        thumb = tt.get("cover") or tt.get("origin_cover")
+        vid_id = str(tt.get("id") or int(time.time()))
+        safe_title = _sanitize_filename(title, "TikTok")[:85]
+        self._update(task_id, title=title, thumbnail=thumb)
+
+        if req.media_type == MediaType.AUDIO:
+            target_url = tt.get("music")
+            ext = "mp3"
+            out_dir = MUSIC_DIR
+            label = "nhạc TikTok"
+        else:
+            target_url = tt.get("hdplay") or tt.get("play")
+            ext = "mp4"
+            out_dir = VIDEO_DIR
+            label = "video TikTok HD" if tt.get("hdplay") else "video TikTok"
+
+        if not isinstance(target_url, str) or not target_url.startswith("http"):
+            return []
+
+        dest = out_dir / f"{safe_title} [{vid_id}].{ext}"
+        fi = self._stream_direct_file(
+            task_id=task_id,
+            target_url=target_url,
+            dest=dest,
+            headers={"User-Agent": MOBILE_UA, "Referer": "https://www.tikwm.com/"},
+            cancel_ev=cancel_ev,
+            label=label,
+        )
+        return [fi] if fi else []
 
     def _download_images(
         self, task_id: str, req: DownloadRequest, cancel_ev: threading.Event
@@ -281,42 +417,63 @@ class DownloadManager:
         title_base = "image"
 
         if not image_urls:
-            platform = detect_platform(req.url)
-            if platform == "TikTok":
-                tt = _fetch_tiktok_fast_meta(req.url)
-                if tt and tt.get("images"):
-                    image_urls = [u for u in tt["images"] if isinstance(u, str) and is_safe_web_url(u)]
-                    title_base = _sanitize_filename(tt.get("title") or "tiktok_photo", "tiktok_photo")
-            if not image_urls:
-                image_urls = [req.url]
+            self._update(task_id, status_line="Đang phân tích liên kết ảnh...")
+            extracted, extracted_title, thumb = extract_image_urls_smart(req.url, use_cookies=req.use_cookies)
+            image_urls = extracted
+            title_base = _sanitize_filename(extracted_title, "image")
+            if thumb:
+                self._update(task_id, thumbnail=thumb)
+
+        if not image_urls:
+            raise ValueError(
+                "Không tìm thấy ảnh nào từ liên kết này. Nếu là bài viết Instagram/Threads/Facebook riêng tư, hãy thêm Cookie trong mục Cài đặt."
+            )
 
         self._update(task_id, title=title_base, status_line=f"Đang tải {len(image_urls)} ảnh...")
         saved_files: List[DownloadedFileInfo] = []
         stamp = int(time.time())
 
-        with httpx.Client(timeout=20.0, follow_redirects=True, headers={"User-Agent": DESKTOP_UA}) as client:
+        with httpx.Client(
+            timeout=20.0,
+            follow_redirects=True,
+            headers={
+                "User-Agent": DESKTOP_UA,
+                "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+            },
+        ) as client:
             for idx, img_url in enumerate(image_urls, start=1):
                 if cancel_ev.is_set():
                     raise DownloadCancelled()
-                resp = client.get(img_url)
-                resp.raise_for_status()
-                ctype = (resp.headers.get("content-type") or "").lower()
-                ext = ".jpg"
-                if "png" in ctype:
-                    ext = ".png"
-                elif "webp" in ctype:
-                    ext = ".webp"
-                elif "gif" in ctype:
-                    ext = ".gif"
-                elif "avif" in ctype:
-                    ext = ".avif"
+                try:
+                    resp = client.get(img_url)
+                    if resp.status_code not in (200, 206):
+                        continue
+                    ctype = (resp.headers.get("content-type") or "").lower()
+                    # Guard against saving HTML error/login pages as .jpg!
+                    if "text/html" in ctype or "application/json" in ctype or len(resp.content) < 256:
+                        continue
 
-                suffix = f"_{idx:02d}" if len(image_urls) > 1 else ""
-                dest = IMAGE_DIR / f"{title_base}_{stamp}{suffix}{ext}"
-                dest.write_bytes(resp.content)
-                info = file_to_info(dest)
-                if info:
-                    saved_files.append(info)
+                    ext = ".jpg"
+                    if "png" in ctype:
+                        ext = ".png"
+                    elif "webp" in ctype:
+                        ext = ".webp"
+                    elif "gif" in ctype:
+                        ext = ".gif"
+                    elif "avif" in ctype:
+                        ext = ".avif"
+
+                    suffix = f"_{idx:02d}" if len(image_urls) > 1 else ""
+                    dest = IMAGE_DIR / f"{title_base}_{stamp}{suffix}{ext}"
+                    dest.write_bytes(resp.content)
+                    info = file_to_info(dest)
+                    if info:
+                        saved_files.append(info)
+                except DownloadCancelled:
+                    raise
+                except Exception:
+                    continue
+
                 pct = (idx / len(image_urls)) * 100.0
                 self._update(
                     task_id,
@@ -325,20 +482,37 @@ class DownloadManager:
                 )
 
         if not saved_files:
-            raise ValueError("Không tải được ảnh nào từ liên kết này.")
+            raise ValueError("Không tải được ảnh hợp lệ nào từ liên kết này.")
         return saved_files
 
-    def _download_with_ytdlp(
-        self, task_id: str, req: DownloadRequest, cancel_ev: threading.Event
-    ) -> List[DownloadedFileInfo]:
-        out_dir = MUSIC_DIR if req.media_type == MediaType.AUDIO else VIDEO_DIR
+    def _build_ytdlp_download_opts(
+        self,
+        task_id: str,
+        req: DownloadRequest,
+        out_dir: Path,
+        platform: str,
+        cancel_ev: threading.Event,
+        recorded_paths: List[Path],
+        youtube_clients: Optional[List[str]] = None,
+        clear_cache: bool = False,
+    ) -> dict:
         ffmpeg_ok = has_ffmpeg()
-        recorded_paths: List[Path] = []
         last_broadcast = [0.0]
+        meta_sent = [False]
 
         def progress_hook(d: dict) -> None:
             if cancel_ev.is_set():
                 raise DownloadCancelled()
+
+            # Capture title/thumbnail from the single download pass (avoids double extract_info!)
+            if not meta_sent[0]:
+                info_dict = d.get("info_dict") or {}
+                t = info_dict.get("title")
+                th = info_dict.get("thumbnail")
+                if t:
+                    meta_sent[0] = True
+                    self._update(task_id, title=t, thumbnail=th)
+
             status = d.get("status")
             now = time.time()
             if status == "downloading":
@@ -384,35 +558,41 @@ class DownloadManager:
                     if p.exists():
                         recorded_paths.append(p)
 
-        opts: dict = {
-            "outtmpl": str(out_dir / "%(title).110B [%(id)s].%(ext)s"),
-            "noplaylist": not req.download_playlist,
-            "quiet": True,
-            "no_warnings": True,
-            "restrictfilenames": False,
-            "windowsfilenames": True,
-            "socket_timeout": 20,
-            "retries": 5,
-            "fragment_retries": 5,
-            "http_headers": {"User-Agent": DESKTOP_UA},
-            "progress_hooks": [progress_hook],
-            "postprocessor_hooks": [postprocessor_hook],
-            "nocolor": True,
-        }
-
-        if req.use_cookies and COOKIES_FILE.exists() and COOKIES_FILE.stat().st_size > 0:
-            opts["cookiefile"] = str(COOKIES_FILE)
-
-        if req.use_aria2c and has_aria2c():
-            opts["external_downloader"] = "aria2c"
-            opts["external_downloader_args"] = {
-                "aria2c": ["-x", "8", "-s", "8", "-k", "1M", "--summary-interval=1"]
+        opts = build_ydl_base_opts(
+            use_cookies=req.use_cookies,
+            platform=platform,
+            youtube_clients=youtube_clients,
+            clear_cache=clear_cache,
+        )
+        opts.update(
+            {
+                "outtmpl": str(out_dir / "%(title).110B [%(id)s].%(ext)s"),
+                "noplaylist": not req.download_playlist,
+                "restrictfilenames": False,
+                "windowsfilenames": True,
+                "socket_timeout": 20,
+                "retries": 5,
+                "fragment_retries": 5,
+                "progress_hooks": [progress_hook],
+                "postprocessor_hooks": [postprocessor_hook],
             }
+        )
+
+        # Match Mobile: use native concurrent_fragment_downloads on YouTube (avoids aria2c HTTP 403 bugs!)
+        if req.use_aria2c:
+            if platform == "YouTube" or not has_aria2c():
+                opts["concurrent_fragment_downloads"] = 4
+            else:
+                opts["external_downloader"] = "aria2c"
+                opts["external_downloader_args"] = {
+                    "aria2c": ["-x", "8", "-s", "8", "-k", "1M", "--summary-interval=1"]
+                }
 
         postprocessors: List[dict] = []
 
         if req.media_type == MediaType.VIDEO:
-            opts["format"] = VIDEO_FORMAT_MAP.get(req.video_quality, VIDEO_FORMAT_MAP[VideoQuality.BEST])
+            fmt_map = VIDEO_FORMAT_MAP if ffmpeg_ok else VIDEO_SINGLE_FORMAT_MAP
+            opts["format"] = fmt_map.get(req.video_quality, fmt_map[VideoQuality.BEST])
             if ffmpeg_ok:
                 opts["merge_output_format"] = "mp4"
                 if req.hifi_audio:
@@ -427,9 +607,12 @@ class DownloadManager:
                         ]
                     }
         else:
-            # AUDIO mode
+            # AUDIO mode (match Mobile's Opus 160k/256k priority for ORIGINAL)
             if req.audio_format == AudioFormat.ORIGINAL:
-                opts["format"] = "bestaudio/best"
+                opts["format"] = (
+                    "bestaudio[abr>=140][vcodec=none]/bestaudio[ext=webm][vcodec=none]/"
+                    "bestaudio[vcodec=none]/bestaudio/best"
+                )
                 if ffmpeg_ok:
                     postprocessors.append({"key": "FFmpegMetadata"})
             elif req.audio_format == AudioFormat.MP3:
@@ -444,7 +627,7 @@ class DownloadManager:
                     )
                     postprocessors.append({"key": "FFmpegMetadata"})
             elif req.audio_format == AudioFormat.M4A:
-                opts["format"] = "bestaudio[ext=m4a]/bestaudio/best"
+                opts["format"] = "bestaudio[ext=m4a][vcodec=none]/bestaudio[acodec^=mp4a][vcodec=none]/bestaudio/best"
                 if ffmpeg_ok:
                     postprocessors.append(
                         {
@@ -468,50 +651,181 @@ class DownloadManager:
         if postprocessors:
             opts["postprocessors"] = postprocessors
 
-        before_snapshot = {p.resolve() for p in out_dir.glob("*") if p.is_file()}
+        return opts
 
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            info = ydl.extract_info(req.url, download=False)
-            if cancel_ev.is_set():
-                raise DownloadCancelled()
-            if isinstance(info, dict):
-                title = info.get("title") or req.url
-                thumb = info.get("thumbnail")
-                self._update(task_id, title=title, thumbnail=thumb, status_line="Đang bắt đầu tải...")
+    def _collect_result_files(
+        self,
+        result_info: Optional[dict],
+        recorded_paths: List[Path],
+        out_dir: Path,
+        before_snapshot: Set[Path],
+    ) -> List[DownloadedFileInfo]:
+        if isinstance(result_info, dict):
+            entries = result_info.get("entries") or [result_info]
+            for entry in entries:
+                if not isinstance(entry, dict):
+                    continue
+                for rd in entry.get("requested_downloads") or []:
+                    fp = rd.get("filepath")
+                    if fp and Path(fp).exists():
+                        recorded_paths.append(Path(fp))
+                fp2 = entry.get("_filename") or entry.get("filepath")
+                if fp2 and Path(fp2).exists():
+                    recorded_paths.append(Path(fp2))
 
-            result_info = ydl.extract_info(req.url, download=True)
-
-            # Collect final file paths
-            if isinstance(result_info, dict):
-                entries = result_info.get("entries") or [result_info]
-                for entry in entries:
-                    if not isinstance(entry, dict):
-                        continue
-                    for key in ("requested_downloads",):
-                        for rd in entry.get(key) or []:
-                            fp = rd.get("filepath")
-                            if fp and Path(fp).exists():
-                                recorded_paths.append(Path(fp))
-                    fp2 = entry.get("_filename") or entry.get("filepath")
-                    if fp2 and Path(fp2).exists():
-                        recorded_paths.append(Path(fp2))
-
-        after_snapshot = {p.resolve() for p in out_dir.glob("*") if p.is_file()}
+        after_snapshot = {p.resolve() for p in out_dir.glob("*") if p.is_file() and not p.name.endswith(".part")}
         new_files = list(after_snapshot - before_snapshot)
 
-        # Deduplicate existing files, preferring postprocessed/new files
         seen: Set[Path] = set()
         final_infos: List[DownloadedFileInfo] = []
         for p in list(reversed(recorded_paths)) + new_files:
             rp = p.resolve()
-            if rp in seen or not rp.exists():
+            if rp in seen or not rp.exists() or rp.name.endswith(".part"):
                 continue
             seen.add(rp)
             fi = file_to_info(rp)
             if fi:
                 final_infos.append(fi)
-
         return final_infos
+
+    def _download_with_ytdlp(
+        self,
+        task_id: str,
+        req: DownloadRequest,
+        cancel_ev: threading.Event,
+        platform: str,
+    ) -> List[DownloadedFileInfo]:
+        out_dir = MUSIC_DIR if req.media_type == MediaType.AUDIO else VIDEO_DIR
+        before_snapshot = {p.resolve() for p in out_dir.glob("*") if p.is_file()}
+
+        # 1. YouTube: automatic 4-client fallback rotation (matching Mobile DownloadService.kt!)
+        if platform == "YouTube":
+            last_exc: Optional[Exception] = None
+            for idx, clients in enumerate(YOUTUBE_CLIENT_STRATEGIES):
+                if cancel_ev.is_set():
+                    raise DownloadCancelled()
+                if idx > 0:
+                    self._update(
+                        task_id,
+                        status=TaskStatus.RUNNING,
+                        progress=0.0,
+                        speed="",
+                        eta="",
+                        status_line=(
+                            f"YouTube đang chặn kênh trước, tự động chuyển kênh dự phòng "
+                            f"({idx + 1}/{len(YOUTUBE_CLIENT_STRATEGIES)})..."
+                        ),
+                    )
+                recorded_paths: List[Path] = []
+                opts = self._build_ytdlp_download_opts(
+                    task_id=task_id,
+                    req=req,
+                    out_dir=out_dir,
+                    platform=platform,
+                    cancel_ev=cancel_ev,
+                    recorded_paths=recorded_paths,
+                    youtube_clients=clients,
+                    clear_cache=idx > 0,
+                )
+                try:
+                    with yt_dlp.YoutubeDL(opts) as ydl:
+                        result_info = ydl.extract_info(req.url, download=True)
+                    if isinstance(result_info, dict) and result_info.get("title"):
+                        self._update(
+                            task_id,
+                            title=result_info.get("title"),
+                            thumbnail=result_info.get("thumbnail"),
+                        )
+                    files = self._collect_result_files(result_info, recorded_paths, out_dir, before_snapshot)
+                    if files:
+                        return files
+                except DownloadCancelled:
+                    raise
+                except Exception as exc:
+                    last_exc = exc
+            if last_exc:
+                raise last_exc
+            raise ValueError("Không thể tải từ YouTube sau khi thử tất cả các kênh dự phòng.")
+
+        # 2. Facebook / X / Instagram / Threads / TikTok fallback / General sites
+        candidates = _facebook_url_candidates(req.url) if platform == "Facebook" else [req.url]
+        last_exc = None
+
+        for idx, cand_url in enumerate(candidates):
+            if cancel_ev.is_set():
+                raise DownloadCancelled()
+            recorded_paths = []
+            opts = self._build_ytdlp_download_opts(
+                task_id=task_id,
+                req=req,
+                out_dir=out_dir,
+                platform=platform,
+                cancel_ev=cancel_ev,
+                recorded_paths=recorded_paths,
+                clear_cache=idx > 0,
+            )
+            try:
+                with yt_dlp.YoutubeDL(opts) as ydl:
+                    result_info = ydl.extract_info(cand_url, download=True)
+                if isinstance(result_info, dict) and result_info.get("title"):
+                    self._update(
+                        task_id,
+                        title=result_info.get("title"),
+                        thumbnail=result_info.get("thumbnail"),
+                    )
+                files = self._collect_result_files(result_info, recorded_paths, out_dir, before_snapshot)
+                if files:
+                    return files
+            except DownloadCancelled:
+                raise
+            except Exception as exc:
+                last_exc = exc
+
+        # 3. Facebook zero-cookie public HTML direct stream fallback
+        if platform == "Facebook" and not cancel_ev.is_set():
+            self._update(task_id, status_line="Đang thử trích xuất video Facebook công khai...")
+            fb_info = _extract_facebook_public_html(req.url)
+            if fb_info and fb_info.get("url"):
+                title = fb_info.get("title") or "Facebook Video"
+                self._update(task_id, title=title, thumbnail=fb_info.get("thumbnail"))
+                safe_title = _sanitize_filename(title, "facebook_video")[:85]
+                dest = out_dir / f"{safe_title}_{int(time.time())}.mp4"
+                fi = self._stream_direct_file(
+                    task_id=task_id,
+                    target_url=fb_info["url"],
+                    dest=dest,
+                    headers=fb_info.get("http_headers") or {"User-Agent": DESKTOP_UA},
+                    cancel_ev=cancel_ev,
+                    label="video Facebook",
+                )
+                if fi:
+                    return [fi]
+
+        # 4. X / Twitter fxtwitter/vxtwitter direct MP4 fallback
+        if platform == "X" and req.media_type == MediaType.VIDEO and not cancel_ev.is_set():
+            self._update(task_id, status_line="Đang thử kênh dự phòng X/Twitter...")
+            tw = _extract_twitter_meta(req.url)
+            if tw and tw.get("videos"):
+                vurl = tw["videos"][0].get("url")
+                if vurl:
+                    title = tw.get("title") or "X Video"
+                    self._update(task_id, title=title, thumbnail=tw.get("thumbnail"))
+                    safe_title = _sanitize_filename(title, "x_video")[:85]
+                    dest = out_dir / f"{safe_title}_{int(time.time())}.mp4"
+                    fi = self._stream_direct_file(
+                        task_id=task_id,
+                        target_url=vurl,
+                        dest=dest,
+                        headers={"User-Agent": DESKTOP_UA},
+                        cancel_ev=cancel_ev,
+                        label="video X",
+                    )
+                    if fi:
+                        return [fi]
+
+        if last_exc:
+            raise last_exc
+        raise ValueError("Không thể tải tệp từ liên kết này.")
 
 
 def update_yt_dlp_core() -> dict:

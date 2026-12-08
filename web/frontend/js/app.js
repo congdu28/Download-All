@@ -966,17 +966,42 @@
         start: String(offset),
         size: String(CHUNK_SIZE),
       });
-      const resp = await fetch(`/api/downloads/chunk?${qs.toString()}`, {
-        credentials: "same-origin",
-        signal,
-      });
-      if (!resp.ok) {
-        let msg = `Lỗi tải dữ liệu (${resp.status})`;
+
+      let resp = null;
+      let lastErr = null;
+      for (let attempt = 0; attempt < 3; attempt++) {
         try {
-          const j = await resp.json();
-          if (j && j.detail) msg = j.detail;
-        } catch (_) {}
-        throw new Error(msg);
+          resp = await fetch(`/api/downloads/chunk?${qs.toString()}`, {
+            credentials: "same-origin",
+            signal,
+          });
+          if (resp.ok) {
+            lastErr = null;
+            break;
+          }
+          let msg = `Lỗi tải dữ liệu (${resp.status})`;
+          try {
+            const j = await resp.json();
+            if (j && j.detail) msg = j.detail;
+          } catch (_) {}
+          lastErr = new Error(msg);
+          // Do not retry auth/expired-token errors
+          if (resp.status === 400 || resp.status === 401 || resp.status === 403) {
+            throw lastErr;
+          }
+        } catch (err) {
+          if (err && err.name === "AbortError") throw err;
+          if (lastErr && resp && (resp.status === 400 || resp.status === 401 || resp.status === 403)) {
+            throw lastErr;
+          }
+          lastErr = err;
+        }
+        if (attempt < 2) {
+          await new Promise((r) => setTimeout(r, 600 * (attempt + 1)));
+        }
+      }
+      if (lastErr || !resp || !resp.ok) {
+        throw lastErr || new Error("Lỗi tải dữ liệu từ proxy.");
       }
 
       const buf = await resp.arrayBuffer();

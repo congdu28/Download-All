@@ -283,6 +283,25 @@ async def fetch_download_chunk(
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(25.0, read=45.0), follow_redirects=True) as client:
             resp = await client.get(url, headers=headers)
+
+            # EOF reached on some CDNs that return 416 when offset == total_size
+            if resp.status_code == 416 and start > 0:
+                return Response(
+                    content=b"",
+                    media_type="application/octet-stream",
+                    headers={
+                        "X-Total-Size": str(start),
+                        "X-Chunk-Size": "0",
+                        "X-Complete": "1",
+                        "Cache-Control": "no-store",
+                    },
+                )
+
+            # Some CDNs/images reject Range header on start=0 -> retry once without Range
+            if resp.status_code in (400, 403, 416) and start == 0:
+                no_range_headers = {k: v for k, v in headers.items() if k.lower() != "range"}
+                resp = await client.get(url, headers=no_range_headers)
+
             if resp.status_code not in (200, 206):
                 raise HTTPException(status_code=502, detail=f"CDN trả về mã lỗi {resp.status_code}")
 
@@ -294,12 +313,20 @@ async def fetch_download_chunk(
                 tail = content_range.rsplit("/", 1)[-1].strip()
                 if tail.isdigit():
                     total_size = int(tail)
-            if total_size == 0:
+            if total_size == 0 and resp.status_code == 200:
                 cl = resp.headers.get("content-length") or ""
                 if cl.isdigit():
                     total_size = int(cl)
 
-            is_complete = resp.status_code == 200 or (total_size > 0 and (start + len(content)) >= total_size) or len(content) < size
+            # CRITICAL: Do NOT treat `len(content) < size` as complete when total_size is known!
+            # Many CDNs (YouTube/Cloudflare) cap a single 206 Range response to 1-2MB even when 3MB was requested.
+            if resp.status_code == 200:
+                is_complete = True
+            elif total_size > 0:
+                is_complete = (start + len(content)) >= total_size
+            else:
+                is_complete = len(content) < size or len(content) == 0
+
             out_headers = {
                 "X-Total-Size": str(total_size),
                 "X-Chunk-Size": str(len(content)),
